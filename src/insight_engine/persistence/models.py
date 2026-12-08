@@ -32,12 +32,16 @@ from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from insight_engine.domain.enums import (
+    ColumnClassification,
+    DatasetPermissionLevel,
     DatasetVersionStatus,
     DataSourceKind,
     JobStatus,
+    LineageNodeType,
     OrgRole,
     QualityRuleType,
     QualitySeverity,
+    SourceHealth,
     sql_in_list,
 )
 from insight_engine.persistence.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -109,6 +113,9 @@ class DataSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("org_id", "name"),
         CheckConstraint(f"kind IN ({sql_in_list(DataSourceKind)})", name="kind_valid"),
         CheckConstraint("failure_count >= 0", name="failure_count_non_negative"),
+        CheckConstraint(
+            f"health_status IN ({sql_in_list(SourceHealth)})", name="health_status_valid"
+        ),
     )
 
     org_id: Mapped[uuid.UUID] = org_id_column()
@@ -120,7 +127,10 @@ class DataSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     health_status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="unknown")
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Consecutive failed loads since the last success (reset to 0 on success).
     failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
     )
@@ -131,6 +141,13 @@ class Dataset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("org_id", "name"),
         UniqueConstraint("org_id", "warehouse_view"),
+        # Trigram index: fast fuzzy / substring catalog search on names (pg_trgm).
+        Index(
+            "ix_datasets_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
     )
 
     org_id: Mapped[uuid.UUID] = org_id_column()
@@ -414,6 +431,92 @@ class QualityIssue(UUIDPrimaryKeyMixin, Base):
     )
 
 
+# ----------------------------------------------------------------------------- catalog (3a)
+
+
+class DatasetPermission(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A user's access to one dataset. A dataset with no rows here is visible org-wide."""
+
+    __tablename__ = "dataset_permissions"
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "user_id"),
+        CheckConstraint(f"level IN ({sql_in_list(DatasetPermissionLevel)})", name="level_valid"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.datasets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    level: Mapped[str] = mapped_column(String(20), nullable=False)
+    granted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+
+
+class ColumnAnnotation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Steward-curated metadata for a column, keyed by name so it survives new versions.
+
+    ``classification`` NULL means "not reviewed yet": PII suggestions stay open
+    until a steward decides.
+    """
+
+    __tablename__ = "column_annotations"
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "column_name"),
+        CheckConstraint(
+            f"classification IN ({sql_in_list(ColumnClassification)})",
+            name="classification_valid",
+        ),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.datasets.id", ondelete="CASCADE"), nullable=False
+    )
+    column_name: Mapped[str] = mapped_column(String(63), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    semantic_type: Mapped[str | None] = mapped_column(String(50))
+    classification: Mapped[str | None] = mapped_column(String(20))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+
+
+class LineageEdge(UUIDPrimaryKeyMixin, Base):
+    """One "from produced/feeds to" edge of the lineage graph (FR-CAT-05).
+
+    Nodes are typed references, not foreign keys, so later phases can add node
+    kinds (metric versions, analysis runs, reports) without changing this table.
+    """
+
+    __tablename__ = "lineage_edges"
+    __table_args__ = (
+        UniqueConstraint("from_type", "from_id", "to_type", "to_id", "relation"),
+        Index("ix_lineage_edges_to", "to_type", "to_id"),
+        CheckConstraint(f"from_type IN ({sql_in_list(LineageNodeType)})", name="from_type_valid"),
+        CheckConstraint(f"to_type IN ({sql_in_list(LineageNodeType)})", name="to_type_valid"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    from_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    from_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    to_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    to_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    relation: Mapped[str] = mapped_column(String(30), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 TENANT_TABLES: tuple[str, ...] = (
     "memberships",
     "data_sources",
@@ -426,5 +529,8 @@ TENANT_TABLES: tuple[str, ...] = (
     "quality_rules",
     "quality_reports",
     "quality_issues",
+    "dataset_permissions",
+    "column_annotations",
+    "lineage_edges",
 )
 """Tables with an org_id column protected by the tenant_isolation RLS policy."""

@@ -21,6 +21,7 @@ from insight_engine.api.dependencies import (
     SessionFactoryDep,
     get_settings_from_app,
 )
+from insight_engine.catalog.access import ensure_job_visible
 from insight_engine.core.config import Settings
 from insight_engine.core.errors import NotFoundError
 from insight_engine.ingestion import service
@@ -149,6 +150,7 @@ def get_job(
         job = queue.get_job(uow.session, job_id)
         if job is None:
             raise NotFoundError("Job not found.")
+        ensure_job_visible(uow.session, context, job.payload)
         return JobResponse(
             id=job.id,
             type=job.type,

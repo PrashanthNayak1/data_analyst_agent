@@ -22,15 +22,33 @@ import psycopg
 from sqlalchemy import case, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from insight_engine.catalog import pii
+from insight_engine.catalog.access import (
+    editable_dataset,
+    readable_dataset,
+    readable_dataset_with_access,
+    require_steward,
+)
+from insight_engine.catalog.columns import (
+    ColumnView,
+    column_views,
+    mask_issue_samples,
+    pii_column_names,
+)
+from insight_engine.catalog.lineage import add_lineage_edge
 from insight_engine.core.errors import (
     ConflictError,
     NotFoundError,
-    PermissionDeniedError,
     ValidationFailedError,
 )
 from insight_engine.core.ids import uuid7
 from insight_engine.core.logging import get_logger
-from insight_engine.domain.enums import DatasetVersionStatus, OrgRole, QualitySeverity
+from insight_engine.domain.enums import (
+    DatasetVersionStatus,
+    LineageNodeType,
+    QualityRuleType,
+    QualitySeverity,
+)
 from insight_engine.iam.context import SecurityContext
 from insight_engine.jobs import queue
 from insight_engine.jobs.queue import ClaimedJob
@@ -49,18 +67,13 @@ from insight_engine.persistence.models import (
 from insight_engine.persistence.unit_of_work import UnitOfWork
 from insight_engine.quality import assessment, profiling, rules
 from insight_engine.quality.profiling import TEMPORAL_TYPES, ColumnSpec
+from insight_engine.quality.rules import ReferenceTarget
 
 ASSESS_JOB_TYPE = "assess_version"
-STEWARD_ROLES = frozenset({OrgRole.ORG_ADMIN, OrgRole.DATA_STEWARD})
 PROFILE_STATEMENT_TIMEOUT_MS = 10 * 60 * 1000
 SEVERITY_ORDER = {"blocking": 0, "warning": 1, "info": 2}
 
 log = get_logger(__name__)
-
-
-def _require_steward(context: SecurityContext, action: str) -> None:
-    if context.role not in STEWARD_ROLES:
-        raise PermissionDeniedError(f"Only organisation admins and data stewards can {action}.")
 
 
 def enqueue_assessment(
@@ -89,6 +102,7 @@ class _Inputs:
     rules: list[QualityRule]
     malformed_count: int
     malformed_samples: list[dict[str, Any]]
+    references: dict[uuid.UUID, ReferenceTarget]
 
 
 class QualityAssessor:
@@ -132,6 +146,9 @@ class QualityAssessor:
                     ),
                 }
             duplicates = profiling.find_duplicates(conn, inputs.schema, inputs.table, names)
+            pii_found = pii.detect(
+                conn, inputs.schema, inputs.table, [(s.name, s.postgres_type) for s in specs]
+            )
             rule_issues, pass_ratios = self._evaluate_rules(conn, inputs, specs, row_count)
 
         issues = [
@@ -179,8 +196,9 @@ class QualityAssessor:
                 }
             },
             "rules_evaluated": len(pass_ratios),
+            "pii_suggested_columns": sorted(pii_found),
         }
-        report_id = self._store(job, version_id, inputs, stats, result, summary)
+        report_id = self._store(job, version_id, inputs, stats, result, summary, pii_found)
         return {
             "version_id": str(version_id),
             "report_id": str(report_id),
@@ -211,6 +229,7 @@ class QualityAssessor:
                 )
             )
             report = version.ingestion_report or {}
+            references = self._references(s, dataset_rules)
             return _Inputs(
                 schema=schema,
                 table=version.warehouse_table or "",
@@ -218,7 +237,26 @@ class QualityAssessor:
                 rules=dataset_rules,
                 malformed_count=version.malformed_row_count or 0,
                 malformed_samples=list(report.get("malformed", {}).get("samples", [])),
+                references=references,
             )
+
+    @staticmethod
+    def _references(
+        s: Session, dataset_rules: list[QualityRule]
+    ) -> dict[uuid.UUID, ReferenceTarget]:
+        """Current view and column types of every dataset a referential rule points at."""
+        found: dict[uuid.UUID, ReferenceTarget] = {}
+        for rule in dataset_rules:
+            if rule.rule_type != QualityRuleType.REFERENTIAL.value:
+                continue
+            try:
+                ref_id = uuid.UUID(str(rule.config.get("ref_dataset_id")))
+            except ValueError:
+                continue  # reported as a rule error when the config is parsed
+            target = reference_target(s, ref_id)
+            if target is not None:
+                found[ref_id] = target
+        return found
 
     @staticmethod
     def _evaluate_rules(
@@ -231,8 +269,14 @@ class QualityAssessor:
             try:
                 config = rules.parse_config(rule.rule_type, rule.config)
                 rules.check_against_columns(config, column_types)
+                if isinstance(config, rules.ReferentialConfig):
+                    ref = inputs.references.get(config.ref_dataset_id)
+                    if ref is not None:
+                        rules.check_reference(config, column_types, ref.column_types)
                 with conn.transaction():  # savepoint: one broken rule cannot abort the others
-                    outcome = rules.evaluate(conn, inputs.schema, inputs.table, config, row_count)
+                    outcome = rules.evaluate(
+                        conn, inputs.schema, inputs.table, config, row_count, inputs.references
+                    )
             except (ValidationFailedError, psycopg.Error) as exc:
                 message = (
                     exc.public_message
@@ -276,6 +320,7 @@ class QualityAssessor:
         stats: list[profiling.ColumnStats],
         result: assessment.Assessment,
         summary: dict[str, Any],
+        pii_found: dict[str, pii.PiiSuggestion],
     ) -> uuid.UUID:
         column_ids = {spec.name: column_id for column_id, spec in inputs.columns}
         report_id = uuid7()
@@ -300,7 +345,11 @@ class QualityAssessor:
                     top_values=st.top_values,
                     histogram=st.histogram,
                     outliers=st.outliers,
-                    details=st.details,
+                    details=(
+                        {**st.details, "pii_suggestion": pii_found[st.name].as_dict()}
+                        if st.name in pii_found
+                        else st.details
+                    ),
                 )
                 for st in stats
             )
@@ -334,17 +383,37 @@ class QualityAssessor:
                 )
                 for issue in result.issues
             )
+            add_lineage_edge(
+                s,
+                job.org_id,
+                (LineageNodeType.DATASET_VERSION, version_id),
+                (LineageNodeType.QUALITY_REPORT, report_id),
+                "assessed_by",
+            )
         return report_id
 
 
-# ----------------------------------------------------------------------------- use cases
+# ----------------------------------------------------------------------------- helpers
 
 
-def _dataset(s: Session, dataset_id: uuid.UUID) -> Dataset:
+def reference_target(s: Session, dataset_id: uuid.UUID) -> ReferenceTarget | None:
+    """The current view of a dataset, for referential rules (None if it has no version)."""
     dataset = s.get(Dataset, dataset_id)
-    if dataset is None:  # RLS: other organisations' datasets are "not found" too
-        raise NotFoundError("Dataset not found.")
-    return dataset
+    if dataset is None or dataset.current_version_id is None:
+        return None
+    version_no = s.scalar(
+        select(DatasetVersion.version_no).where(DatasetVersion.id == dataset.current_version_id)
+    )
+    types = {
+        c.name: c.physical_type
+        for c in s.scalars(
+            select(DatasetColumn).where(DatasetColumn.version_id == dataset.current_version_id)
+        )
+    }
+    return ReferenceTarget(dataset.warehouse_view, int(version_no or 0), types)
+
+
+# ----------------------------------------------------------------------------- use cases
 
 
 def _current_columns(s: Session, dataset: Dataset) -> dict[str, str]:
@@ -384,15 +453,25 @@ def create_rule(
     config: dict[str, Any],
     severity: QualitySeverity,
 ) -> QualityRule:
-    _require_steward(context, "manage quality rules")
+    require_steward(context, "manage quality rules")
     clean_name = name.strip()
     if not 1 <= len(clean_name) <= 100:
         raise ValidationFailedError("Rule names must be 1-100 characters.")
     parsed = rules.parse_config(rule_type, config)
     with UnitOfWork(session_factory, context.org_id) as uow:
         s = uow.session
-        dataset = _dataset(s, dataset_id)
-        rules.check_against_columns(parsed, _current_columns(s, dataset))
+        dataset = editable_dataset(s, context, dataset_id, "manage quality rules")
+        column_types = _current_columns(s, dataset)
+        rules.check_against_columns(parsed, column_types)
+        if isinstance(parsed, rules.ReferentialConfig):
+            if parsed.ref_dataset_id == dataset_id:
+                raise ValidationFailedError("A referential rule must point at another dataset.")
+            # The rule author must be allowed to read the referenced dataset.
+            readable_dataset(s, context, parsed.ref_dataset_id)
+            ref = reference_target(s, parsed.ref_dataset_id)
+            if ref is None:
+                raise ConflictError("The referenced dataset has no loaded version yet.")
+            rules.check_reference(parsed, column_types, ref.column_types)
         if s.scalar(
             select(QualityRule.id).where(
                 QualityRule.dataset_id == dataset_id, QualityRule.name == clean_name
@@ -405,7 +484,7 @@ def create_rule(
             dataset_id=dataset_id,
             name=clean_name,
             rule_type=rule_type,
-            config=parsed.model_dump(exclude={"rule_type"}),
+            config=parsed.model_dump(mode="json", exclude={"rule_type"}),
             severity=severity.value,
             created_by=context.user_id,
         )
@@ -426,7 +505,7 @@ def list_rules(
     session_factory: sessionmaker[Session], context: SecurityContext, dataset_id: uuid.UUID
 ) -> list[QualityRule]:
     with UnitOfWork(session_factory, context.org_id) as uow:
-        _dataset(uow.session, dataset_id)
+        readable_dataset(uow.session, context, dataset_id)
         return list(
             uow.session.scalars(
                 select(QualityRule)
@@ -442,9 +521,10 @@ def delete_rule(
     dataset_id: uuid.UUID,
     rule_id: uuid.UUID,
 ) -> None:
-    _require_steward(context, "manage quality rules")
+    require_steward(context, "manage quality rules")
     with UnitOfWork(session_factory, context.org_id) as uow:
         s = uow.session
+        editable_dataset(s, context, dataset_id, "manage quality rules")
         rule = s.get(QualityRule, rule_id)
         if rule is None or rule.dataset_id != dataset_id:
             raise NotFoundError("Rule not found.")
@@ -455,9 +535,9 @@ def delete_rule(
 def request_assessment(
     session_factory: sessionmaker[Session], context: SecurityContext, dataset_id: uuid.UUID
 ) -> uuid.UUID:
-    _require_steward(context, "run quality assessments")
+    require_steward(context, "run quality assessments")
     with UnitOfWork(session_factory, context.org_id) as uow:
-        dataset = _dataset(uow.session, dataset_id)
+        dataset = editable_dataset(uow.session, context, dataset_id, "run quality assessments")
         if dataset.current_version_id is None:
             raise ConflictError("The dataset has no loaded version yet.")
         return enqueue_assessment(
@@ -465,34 +545,29 @@ def request_assessment(
         )
 
 
-@dataclass(frozen=True)
-class ColumnWithProfile:
-    column: DatasetColumn
-    profile: ColumnProfile | None
-
-
 def get_profile(
     session_factory: sessionmaker[Session], context: SecurityContext, dataset_id: uuid.UUID
-) -> tuple[uuid.UUID, list[ColumnWithProfile]]:
+) -> tuple[uuid.UUID, list[ColumnView]]:
+    """Columns of the current version with their profiles; PII values masked when required."""
     with UnitOfWork(session_factory, context.org_id) as uow:
         s = uow.session
-        dataset = _dataset(s, dataset_id)
+        dataset, access = readable_dataset_with_access(s, context, dataset_id)
         if dataset.current_version_id is None:
             raise NotFoundError("The dataset has no loaded version yet.")
-        columns = s.scalars(
-            select(DatasetColumn)
-            .where(DatasetColumn.version_id == dataset.current_version_id)
-            .order_by(DatasetColumn.ordinal)
-        ).all()
-        profiles = {
-            p.column_id: p
-            for p in s.scalars(
-                select(ColumnProfile).where(ColumnProfile.version_id == dataset.current_version_id)
-            )
-        }
-        return dataset.current_version_id, [
-            ColumnWithProfile(c, profiles.get(c.id)) for c in columns
-        ]
+        return dataset.current_version_id, column_views(
+            s, dataset_id, dataset.current_version_id, access
+        )
+
+
+@dataclass(frozen=True)
+class IssueView:
+    check_type: str
+    severity: str
+    column_name: str | None
+    rule_id: uuid.UUID | None
+    violation_count: int
+    message: str
+    samples: list[dict[str, Any]]
 
 
 def latest_report(s: Session, version_id: uuid.UUID) -> QualityReport | None:
@@ -506,10 +581,10 @@ def latest_report(s: Session, version_id: uuid.UUID) -> QualityReport | None:
 
 def get_latest_report(
     session_factory: sessionmaker[Session], context: SecurityContext, dataset_id: uuid.UUID
-) -> tuple[QualityReport, list[QualityIssue]]:
+) -> tuple[QualityReport, list[IssueView]]:
     with UnitOfWork(session_factory, context.org_id) as uow:
         s = uow.session
-        dataset = _dataset(s, dataset_id)
+        dataset, access = readable_dataset_with_access(s, context, dataset_id)
         report = (
             latest_report(s, dataset.current_version_id) if dataset.current_version_id else None
         )
@@ -527,17 +602,31 @@ def get_latest_report(
                 )
             )
         )
-        return report, issues
+        hidden: set[str] = set()
+        if not access.can_see_pii:
+            hidden = pii_column_names(column_views(s, dataset_id, report.version_id, access))
+        return report, [
+            IssueView(
+                check_type=i.check_type,
+                severity=i.severity,
+                column_name=i.column_name,
+                rule_id=i.rule_id,
+                violation_count=i.violation_count,
+                message=i.message,
+                samples=mask_issue_samples(i.column_name, i.samples, hidden),
+            )
+            for i in issues
+        ]
 
 
 def certify_dataset(
     session_factory: sessionmaker[Session], context: SecurityContext, dataset_id: uuid.UUID
 ) -> Dataset:
     """Mark the dataset as trusted. Refused while the latest report has blocking issues."""
-    _require_steward(context, "certify datasets")
+    require_steward(context, "certify datasets")
     with UnitOfWork(session_factory, context.org_id) as uow:
         s = uow.session
-        dataset = _dataset(s, dataset_id)
+        dataset = editable_dataset(s, context, dataset_id, "certify datasets")
         report = (
             latest_report(s, dataset.current_version_id) if dataset.current_version_id else None
         )

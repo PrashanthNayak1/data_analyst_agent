@@ -28,10 +28,15 @@ import psycopg
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from insight_engine.catalog.lineage import (
+    add_lineage_edge,
+    record_source_failure,
+    record_source_success,
+)
 from insight_engine.core.errors import DataQualityError, NotFoundError
 from insight_engine.core.ids import uuid7
 from insight_engine.core.logging import get_logger
-from insight_engine.domain.enums import DatasetVersionStatus
+from insight_engine.domain.enums import DatasetVersionStatus, LineageNodeType
 from insight_engine.ingestion import warehouse
 from insight_engine.ingestion.file_checks import FileFormat
 from insight_engine.ingestion.naming import column_names, dataset_table_name
@@ -262,8 +267,8 @@ class IngestionPipeline:
             report = self._report(reader, result, payload)
             self._commit_metadata(job, dataset_id, target, result, report)
             self._swap_view_if_current(job.org_id, dataset_id, target)
-        except Exception:
-            self._mark_version_failed(job.org_id, target.version_id)
+        except Exception as exc:
+            self._mark_version_failed(job.org_id, target.version_id, exc)
             if table_created:
                 self._drop_table_quietly(target)
             raise
@@ -373,8 +378,17 @@ class IngestionPipeline:
                 dataset.current_version_id = target.version_id
                 # Certification vouches for reviewed data; new data must be reviewed again.
                 dataset.certified = False
-            # Same transaction: a ready version always gets a quality assessment.
+            # Same transaction: a ready version always gets a quality assessment,
+            # its lineage edge and the source's health update.
             enqueue_assessment(s, job.org_id, target.version_id, manual=False)
+            add_lineage_edge(
+                s,
+                job.org_id,
+                (LineageNodeType.DATA_SOURCE, dataset.source_id),
+                (LineageNodeType.DATASET_VERSION, target.version_id),
+                "loaded_into",
+            )
+            record_source_success(s, dataset.source_id)
             s.add(
                 AuditEvent(
                     id=uuid7(),
@@ -411,12 +425,17 @@ class IngestionPipeline:
         with self._connect() as conn:
             warehouse.replace_view(conn, target.schema, target.view, target.table, names)
 
-    def _mark_version_failed(self, org_id: uuid.UUID, version_id: uuid.UUID) -> None:
+    def _mark_version_failed(
+        self, org_id: uuid.UUID, version_id: uuid.UUID, error: BaseException
+    ) -> None:
         try:
             with UnitOfWork(self._session_factory, org_id) as uow:
                 version = uow.session.get(DatasetVersion, version_id)
                 if version is not None and version.status != DatasetVersionStatus.READY.value:
                     version.status = DatasetVersionStatus.FAILED.value
+                    dataset = uow.session.get(Dataset, version.dataset_id)
+                    if dataset is not None:
+                        record_source_failure(uow.session, dataset.source_id, error)
         except Exception:  # cleanup must never hide the original error
             log.exception("version_cleanup_failed", version_id=str(version_id))
 
