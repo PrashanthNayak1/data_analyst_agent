@@ -10,12 +10,18 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 
+import hypothesis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from insight_engine.api.app import create_app
 from insight_engine.core.config import Settings, get_settings, load_settings
+
+# Property tests (Phase 3c): the same examples on every run and machine, so a
+# failure in CI reproduces locally; no per-example deadline, which flakes on slow runners.
+hypothesis.settings.register_profile("insight_engine", derandomize=True, deadline=None)
+hypothesis.settings.load_profile("insight_engine")
 
 
 @pytest.fixture(autouse=True)

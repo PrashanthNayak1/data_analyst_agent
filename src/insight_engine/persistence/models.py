@@ -36,6 +36,7 @@ from insight_engine.domain.enums import (
     DatasetPermissionLevel,
     DatasetVersionStatus,
     DataSourceKind,
+    EvidenceKind,
     JobStatus,
     LineageNodeType,
     OrgRole,
@@ -701,6 +702,49 @@ class QueryAudit(UUIDPrimaryKeyMixin, Base):
     )
 
 
+class EvidenceRecord(UUIDPrimaryKeyMixin, Base):
+    """Append-only proof of one result: inputs, method, outputs and their hash (D-25).
+
+    Every query answered and every tool call writes exactly one. A number in a
+    later report must point at one of these, so it can be checked and re-run.
+    """
+
+    __tablename__ = "evidence_records"
+    __table_args__ = (
+        Index("ix_evidence_records_org_id_created_at", "org_id", "created_at"),
+        CheckConstraint(f"kind IN ({sql_in_list(EvidenceKind)})", name="kind_valid"),
+    )
+
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(ORG_FK, ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(50), nullable=False)  # "query" or the tool name
+    query_audit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.query_audit.id"), index=True
+    )
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    method: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    outputs: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    result_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    dataset_version_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), nullable=False, server_default=text("'{}'")
+    )
+    metric_version_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), nullable=False, server_default=text("'{}'")
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # Phase 6
+    context: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 TENANT_TABLES: tuple[str, ...] = (
     "memberships",
     "data_sources",
@@ -722,5 +766,6 @@ TENANT_TABLES: tuple[str, ...] = (
     "metrics",
     "metric_versions",
     "query_audit",
+    "evidence_records",
 )
 """Tables with an org_id column protected by the tenant_isolation RLS policy."""

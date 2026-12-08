@@ -75,6 +75,10 @@ class QueryService:
         self._limits = limits
         self._today = today
 
+    def today(self) -> dt.date:
+        """The date relative time ranges are resolved against (injected in tests)."""
+        return self._today()
+
     def run(
         self,
         context: SecurityContext,
