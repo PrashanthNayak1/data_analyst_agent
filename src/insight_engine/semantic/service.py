@@ -459,6 +459,29 @@ def update_metric(
         return version
 
 
+def list_metric_versions(
+    session_factory: sessionmaker[Session], context: SecurityContext, name: str
+) -> list[MetricVersion]:
+    """Every version of a metric, oldest first; hidden like its entity's dataset."""
+    with UnitOfWork(session_factory, context.org_id) as uow:
+        s = uow.session
+        metric = s.scalars(select(Metric).where(Metric.name == name)).one_or_none()
+        if metric is None:
+            raise NotFoundError(f"Metric {name!r} not found.")
+        entity = s.get_one(SemanticEntity, metric.entity_id)
+        try:
+            readable_dataset(s, context, entity.dataset_id)
+        except NotFoundError:
+            raise NotFoundError(f"Metric {name!r} not found.") from None
+        return list(
+            s.scalars(
+                select(MetricVersion)
+                .where(MetricVersion.metric_id == metric.id)
+                .order_by(MetricVersion.version_no)
+            )
+        )
+
+
 # ----------------------------------------------------------------------------- settings
 
 
@@ -475,6 +498,11 @@ def set_fiscal_year_start(
         _audit(
             uow.session, context, "org.fiscal_year_changed", str(context.org_id), {"month": month}
         )
+
+
+def fiscal_year_start_month(s: Session, context: SecurityContext) -> int:
+    month: int = s.get_one(Organization, context.org_id).settings.get(FISCAL_SETTING, 1)
+    return month
 
 
 # ----------------------------------------------------------------------------- snapshot
@@ -554,7 +582,7 @@ def load_model(s: Session, context: SecurityContext) -> SemanticModel:
         )
         if m.entity_id in names_by_id
     }
-    month = org.settings.get(FISCAL_SETTING, 1)
+    month = fiscal_year_start_month(s, context)
     return SemanticModel(
         schema=org.warehouse_schema,
         entities=entities,

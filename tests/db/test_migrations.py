@@ -50,5 +50,5 @@ def test_every_app_table_has_row_level_security(migrator_engine: Engine) -> None
 
 
 def test_readiness_reports_ready_at_head(app_engine: Engine) -> None:
-    assert expected_revision() == "0005"
+    assert expected_revision() == "0006"
     assert database_ready(app_engine) is True

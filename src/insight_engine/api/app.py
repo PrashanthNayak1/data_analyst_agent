@@ -20,15 +20,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
 
 import insight_engine
+from insight_engine.analytics.tools import AnalysisService
 from insight_engine.api.errors import register_error_handlers
 from insight_engine.api.middleware import request_context_middleware
-from insight_engine.api.routes import catalog, datasets, health, me, quality
+from insight_engine.api.routes import analysis, catalog, datasets, health, me, quality, semantic
 from insight_engine.api.routes.health import ReadinessCheck
 from insight_engine.core.config import Settings, get_settings
 from insight_engine.core.logging import configure_logging, get_logger
 from insight_engine.ingestion.storage import LocalFileStorage
 from insight_engine.persistence.database import create_app_engine, create_session_factory
 from insight_engine.persistence.health import database_ready
+from insight_engine.semantic.query import QueryService
+from insight_engine.sql_safety.execution import ExecutionLimits
 
 
 def _database_check(engine: Engine) -> ReadinessCheck:
@@ -67,6 +70,14 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine) if engine is not None else None
     app.state.storage = LocalFileStorage(settings.storage_dir)
+    app.state.analysis = None
+    if app.state.session_factory is not None and settings.query_database_url is not None:
+        queries = QueryService(
+            app.state.session_factory,
+            settings.query_database_url.get_secret_value(),
+            ExecutionLimits(settings.query_statement_timeout_ms, settings.query_max_rows),
+        )
+        app.state.analysis = AnalysisService(app.state.session_factory, queries)
 
     checks: dict[str, ReadinessCheck] = {}
     if engine is not None:
@@ -91,11 +102,14 @@ def create_app(
     app.include_router(datasets.router)
     app.include_router(quality.router)
     app.include_router(catalog.router)
+    app.include_router(semantic.router)
+    app.include_router(analysis.router)
 
     get_logger(__name__).info(
         "app_created",
         environment=settings.environment.value,
         version=insight_engine.__version__,
         database_configured=engine is not None,
+        queries_configured=app.state.analysis is not None,
     )
     return app

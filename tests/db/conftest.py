@@ -185,3 +185,8 @@ def insert_dataset(engine: Engine, org: SeededOrg, name: str = "sales") -> uuid.
             {"id": dataset_id, "org": org.id, "src": source_id, "name": name, "view": name},
         )
     return dataset_id
+
+
+# Fixtures of the semantic-layer world (Phase 3b/3c), registered here so every
+# database test module can use them. Imported last: that module reads the URLs above.
+from tests.db.semantic_world import query_conninfo, world  # noqa: E402, F401

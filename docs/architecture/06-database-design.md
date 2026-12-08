@@ -193,6 +193,16 @@ The planned `semantic_models` / `dimension_definitions` / `metric_definitions` t
 - Queries join the **versioned tables** (`ds_<id>_v<n>`), not the dataset views, so a result names the exact versions it read.
 - `ensure_org_warehouse` grants each new reader role to `ie_query`. Existing installations run `infra/postgres/changes/2026-12-08-query-role.sql` once.
 
+### Phase 3c additions (as built)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `evidence_records` | user_id, kind (query/tool), name, query_audit_id, inputs, method, outputs, result_hash, dataset_version_ids, metric_version_ids, run_id, context | **Append-only**. Exactly one per returned query or tool result. `result_hash` = SHA-256 of the canonical JSON outputs |
+
+- Migration `0006`: the table, its RLS policy, and two new lineage node types, `metric_version` and `evidence`. Edges `dataset_version → evidence` and `metric_version → evidence` (`used_by`) are written in the same transaction as the record.
+- The planned `kind` values `calculation`, `forecast`, `anomaly` and `retrieval` arrive with the phases that produce them.
+- Read access: the author and organisation admins, and only while they can read every dataset the record used.
+
 ## 9. Open questions
 - D-05 confirm schema-per-org warehouse + RLS for metadata.
 - D-09 embedding model/provider → vector dimension.

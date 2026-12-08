@@ -119,7 +119,7 @@ Any rejection (bad intent, unknown name, PII filter) or failure (timeout, databa
 - **Limits:** a 0.2 s timeout stops `pg_sleep(2)`, and a 5-row cap returns 5 rows flagged as truncated.
 - **Bug found by these tests:** with no `limit` in the intent, the compiler told the executor to return `max_rows + 1` rows, so results were one row over the cap and never flagged as truncated. Fixed: `CompiledQuery.limit` is now the number of rows returned, and the SQL fetches one extra row only when the cap applies. Covered by a unit test.
 - Other checks: ruff, format, mypy (strict, 109 files), import-linter (3 contracts) and `alembic check` are clean, and `pip-audit` finds no known vulnerabilities. Tests leave no `wh_t_*` schemas or reader roles behind, and no leftover memberships of `ie_query`.
-- Not yet run in GitHub Actions; that happens when the branch is pushed.
+- GitHub Actions: pull request #2 run 48082048740 and the `main` run 48082092116 after merge (commit 240f518) **passed**, including the new database tests.
 
 ## 6. Knowledge check (answer before reading answers)
 1. Why does the LLM produce a `QueryIntent` rather than SQL? Name two kinds of error this removes and one it does not.

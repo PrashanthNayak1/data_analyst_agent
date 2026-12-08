@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session, sessionmaker
 
+from insight_engine.analytics.tools import AnalysisService
 from insight_engine.core.config import Settings
 from insight_engine.core.errors import AuthenticationRequiredError, ConfigurationError
 from insight_engine.iam.context import SecurityContext
@@ -27,6 +28,13 @@ def get_session_factory(request: Request) -> sessionmaker[Session]:
     if factory is None:
         raise ConfigurationError(detail="IE_DATABASE_URL is not configured")
     return factory
+
+
+def get_analysis_service(request: Request) -> AnalysisService:
+    analysis: AnalysisService | None = request.app.state.analysis
+    if analysis is None:
+        raise ConfigurationError(detail="IE_QUERY_DATABASE_URL is not configured")
+    return analysis
 
 
 def get_security_context(
@@ -53,3 +61,4 @@ def get_security_context(
 
 SecurityContextDep = Annotated[SecurityContext, Depends(get_security_context)]
 SessionFactoryDep = Annotated[sessionmaker[Session], Depends(get_session_factory)]
+AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]

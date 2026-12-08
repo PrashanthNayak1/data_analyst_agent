@@ -81,11 +81,13 @@ class SourceHealth(StrEnum):
 
 
 class LineageNodeType(StrEnum):
-    """Kinds of node in the lineage graph. Later phases add metric versions, runs, reports."""
+    """Kinds of node in the lineage graph. Later phases add analysis runs and reports."""
 
     DATA_SOURCE = "data_source"
     DATASET_VERSION = "dataset_version"
     QUALITY_REPORT = "quality_report"
+    METRIC_VERSION = "metric_version"  # Phase 3c: inputs of evidence
+    EVIDENCE = "evidence"
 
 
 class QueryStatus(StrEnum):
@@ -102,3 +104,10 @@ class TimeGrain(StrEnum):
     MONTH = "month"
     QUARTER = "quarter"  # fiscal quarter when the organisation's fiscal year is shifted
     YEAR = "year"  # fiscal year likewise
+
+
+class EvidenceKind(StrEnum):
+    """What produced an evidence record (D-25)."""
+
+    QUERY = "query"  # a semantic query answered directly
+    TOOL = "tool"  # an analytical tool applied to a query result

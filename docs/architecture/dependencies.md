@@ -34,12 +34,15 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | pre-commit | 4.7.0 | MIT | Runs checks before each commit |
 | types-openpyxl | 3.1.5.20261204 | Apache-2.0 | Type stubs so mypy can check openpyxl usage |
 | pandas (+ numpy, python-dateutil) | 3.1.2 (2.5.5, 4.0.0) | BSD-3 / BSD-3 / Apache-2.0 + BSD | **Test oracle only**: computes profile statistics independently of our SQL (FR-DQ-01) | Hand-written expected values (would not be independent) |
+| hypothesis (+ sortedcontainers) | 6.170.33 (2.4.0) | MPL-2.0 (Apache-2.0) | **Test only**: property-based tests of the KPI, period and segment functions (Phase 3c, D-29) | Hand-picked examples only (misses edge cases such as sign changes and leap days) |
 
 ## Change notes
 
 - **2026-12-08 — Phase 2a database dependencies added** (D-18): sqlalchemy, psycopg[binary], alembic. `pip-audit`: no known vulnerabilities. pandas, numpy, openpyxl, charset-normalizer and python-multipart are deferred to 2b/2c, when first used.
 
 - **2026-12-08 — Phase 2c: pandas added as a dev-only dependency** (narrower than D-18, which approved it as a runtime dependency). Profiling runs in SQL, so production code does not need pandas. mypy ignores pandas' missing type stubs rather than adding `pandas-stubs`. `pip-audit` (runtime set): no known vulnerabilities.
+
+- **2026-12-08 — Phase 3c: hypothesis added as a dev-only dependency** (D-29), pinned to `>=6.170,<6.171`. MPL-2.0 is a file-level copyleft licence; it is used only to run tests and never shipped. A shared profile (`tests/conftest.py`) makes runs derandomised (the same examples everywhere) with no per-example deadline. `pip-audit` (all groups): no known vulnerabilities.
 
 - **2026-12-08 — Phase 3b: sqlglot added** (D-23), pinned to `>=30.38,<30.39`. sqlglot changes its AST classes between minor releases (30.x renamed the base class to `exp.Expr`), and the allowlist names those classes, so every upgrade must be a reviewed change with the expression tests re-run. Pure Python, no transitive dependencies. `pip-audit` (all groups): no known vulnerabilities.
 
