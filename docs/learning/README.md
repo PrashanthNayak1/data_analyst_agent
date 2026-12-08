@@ -42,3 +42,4 @@ This folder is your personal engineering notebook for the project. Each phase ad
 - [Phase 3a — Catalog and governance](phase-03a-catalog-and-governance.md)
 - [Phase 3b — Semantic layer and safe execution](phase-03b-semantic-layer.md)
 - [Phase 3c — Analytical tools and evidence](phase-03c-tools-and-evidence.md)
+- [Phase 4 — LLM layer and retrieval agent](phase-04-llm-layer.md)

@@ -23,7 +23,7 @@ Statuses: **Proposed** → **Approved** / **Rejected** / **Superseded**.
 | D-13 | Cloud provider | Decide in Phase 13 (low-cost serverless containers + managed Postgres) | AWS / Azure / GCP | Deferred (approved to defer) |
 | D-14 | Source hosting | Git from Phase 1; **GitHub repository** for CI (private until you choose to publish) | GitLab; local only | **Approved** (2026-12-08) |
 | D-15 | Phase order changes | Tenancy model in Phase 2, evidence model in Phase 3, swap NL analytics before orchestration, tracing from Phase 4, MVP checkpoint | Original order | **Approved** (2026-12-08) |
-| D-16 | Primary LLM for development | Start with one provider's cost-efficient model for dev; second provider added in Phase 4 via adapter | Both from day one | Open — **awaiting your answer: OpenAI, Gemini or both?** |
+| D-16 | Primary LLM for development | **OpenAI only** (default `gpt-5-mini`, set by `IE_LLM_MODEL`), behind our own `LLMProvider` adapter so a second provider can be added later without touching agents | Gemini; both from day one | **Approved** (2026-12-08) |
 | D-17 | Analytical engine | PostgreSQL for warehouse queries; DuckDB only if profiling misses performance targets | DuckDB/ClickHouse from start | **Approved** (2026-12-08) |
 | D-18 | Phase 2 runtime dependencies | sqlalchemy 2, psycopg[binary] 3, alembic, pandas, numpy, openpyxl, charset-normalizer, python-multipart (added when first needed) | asyncpg; Polars | **Approved** (2026-12-08) |
 | D-19 | Sync vs async DB access | Synchronous SQLAlchemy in Phase 2 | Async SQLAlchemy + asyncpg | **Approved** (2026-12-08) |

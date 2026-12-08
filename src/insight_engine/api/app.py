@@ -20,6 +20,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
 
 import insight_engine
+from insight_engine.agents.quality import QualityNode
+from insight_engine.agents.registry import default_registry
+from insight_engine.agents.retrieval import RetrievalAgent
 from insight_engine.analytics.tools import AnalysisService
 from insight_engine.api.errors import register_error_handlers
 from insight_engine.api.middleware import request_context_middleware
@@ -28,6 +31,8 @@ from insight_engine.api.routes.health import ReadinessCheck
 from insight_engine.core.config import Settings, get_settings
 from insight_engine.core.logging import configure_logging, get_logger
 from insight_engine.ingestion.storage import LocalFileStorage
+from insight_engine.llm.client import LLMClient, LLMSettings
+from insight_engine.llm.openai_provider import OpenAIProvider
 from insight_engine.persistence.database import create_app_engine, create_session_factory
 from insight_engine.persistence.health import database_ready
 from insight_engine.semantic.query import QueryService
@@ -78,6 +83,29 @@ def create_app(
             ExecutionLimits(settings.query_statement_timeout_ms, settings.query_max_rows),
         )
         app.state.analysis = AnalysisService(app.state.session_factory, queries)
+    app.state.retrieval = None
+    if app.state.analysis is not None and settings.openai_api_key is not None:
+        factory = app.state.session_factory
+        llm = LLMClient(
+            OpenAIProvider(
+                settings.openai_api_key.get_secret_value(),
+                reasoning_effort=settings.llm_reasoning_effort,
+            ),
+            factory,
+            LLMSettings(
+                model=settings.llm_model,
+                max_output_tokens=settings.llm_max_output_tokens,
+                timeout_seconds=settings.llm_timeout_seconds,
+                max_retries=settings.llm_max_retries,
+            ),
+        )
+        app.state.retrieval = RetrievalAgent(
+            factory,
+            llm,
+            default_registry(factory, app.state.analysis),
+            QualityNode(factory),
+            today=queries.today,
+        )
 
     checks: dict[str, ReadinessCheck] = {}
     if engine is not None:
@@ -111,5 +139,6 @@ def create_app(
         version=insight_engine.__version__,
         database_configured=engine is not None,
         queries_configured=app.state.analysis is not None,
+        llm_configured=app.state.retrieval is not None,
     )
     return app

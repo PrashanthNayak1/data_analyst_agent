@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session, sessionmaker
 
+from insight_engine.agents.retrieval import RetrievalAgent
 from insight_engine.analytics.tools import AnalysisService
 from insight_engine.core.config import Settings
 from insight_engine.core.errors import AuthenticationRequiredError, ConfigurationError
@@ -35,6 +36,15 @@ def get_analysis_service(request: Request) -> AnalysisService:
     if analysis is None:
         raise ConfigurationError(detail="IE_QUERY_DATABASE_URL is not configured")
     return analysis
+
+
+def get_retrieval_agent(request: Request) -> RetrievalAgent:
+    agent: RetrievalAgent | None = request.app.state.retrieval
+    if agent is None:
+        raise ConfigurationError(
+            detail="IE_OPENAI_API_KEY (or OPENAI_API_KEY) and IE_QUERY_DATABASE_URL are required"
+        )
+    return agent
 
 
 def get_security_context(
@@ -62,3 +72,4 @@ def get_security_context(
 SecurityContextDep = Annotated[SecurityContext, Depends(get_security_context)]
 SessionFactoryDep = Annotated[sessionmaker[Session], Depends(get_session_factory)]
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
+RetrievalAgentDep = Annotated[RetrievalAgent, Depends(get_retrieval_agent)]
