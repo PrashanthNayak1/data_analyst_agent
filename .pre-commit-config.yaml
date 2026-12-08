@@ -1,0 +1,33 @@
+# Runs automatically on `git commit` after: uv run pre-commit install
+# Hooks use the project's own pinned tools (language: system via uv) so local
+# results match CI exactly.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: uv run mypy
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: import-linter
+        name: import boundaries
+        entry: uv run lint-imports
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: no-env-files
+        name: block .env files
+        entry: .env files must never be committed
+        language: fail
+        files: '(^|/)\.env$'

@@ -1,0 +1,143 @@
+# 06 — Database Design Proposal
+
+Status: **Proposed**. No database is created in Phase 0. Tables are created via Alembic migrations from Phase 2 onward.
+
+## 1. One PostgreSQL cluster, three logical areas
+
+| Area | PostgreSQL schema(s) | Contents | Managed by |
+|---|---|---|---|
+| **Application metadata** | `app` | Orgs, users, datasets, metrics, runs, evidence, audit | Alembic migrations (static schema) |
+| **Warehouse** | `wh_<org_short_id>` — one per organisation | Ingested business data tables, one table per dataset version | Ingestion code at runtime (dynamic schema) |
+| **Knowledge** | `kb` | Documents, chunks, embeddings (pgvector) | Alembic migrations |
+| **Agent checkpoints** | `lg` | LangGraph checkpoint tables | LangGraph's own setup (pinned version) |
+
+Why this split matters:
+- **Alembic manages only static structure.** Customer datasets have arbitrary columns known only at upload time, so warehouse tables are created by ingestion code, recorded in `app.dataset_versions`, and never touched by migrations.
+- **Schema-per-organisation in the warehouse** gives a hard boundary for analytical SQL: the read-only role for org A is granted `USAGE` only on `wh_a`. Even a validated-but-wrong query cannot reach org B.
+- Metadata tables carry `org_id` on every tenant-owned row and use **Row-Level Security (RLS)** as a second line of defence behind application filtering.
+
+Alternative considered: separate databases per tenant — strongest isolation but heavy operationally (connections, migrations ×N). Schema-per-tenant is the middle ground; documented in D-05.
+
+## 2. Database roles (least privilege)
+
+| Role | Can | Cannot |
+|---|---|---|
+| `ie_migrator` | DDL on `app`, `kb`, `lg` | Used only by migrations/CI, never by the running app |
+| `ie_app` | DML on `app`, `kb`, `lg`; subject to RLS | DDL; access `wh_*` |
+| `ie_ingest` | Create/insert tables in `wh_*` | Read `app` secrets columns |
+| `ie_reader_<org>` | `SELECT` on `wh_<org>` only; `default_transaction_read_only = on`; `statement_timeout` set | Anything else |
+
+## 3. Entity-relationship overview (`app` schema)
+
+```mermaid
+erDiagram
+    ORGANIZATION ||--o{ MEMBERSHIP : has
+    USER ||--o{ MEMBERSHIP : has
+    ORGANIZATION ||--o{ GROUP : has
+    GROUP ||--o{ GROUP_MEMBER : has
+    ORGANIZATION ||--o{ DATA_SOURCE : owns
+    DATA_SOURCE ||--o{ DATASET : produces
+    DATASET ||--o{ DATASET_VERSION : versions
+    DATASET_VERSION ||--o{ DATASET_COLUMN : has
+    DATASET_COLUMN ||--o| COLUMN_PROFILE : profiled_by
+    DATASET_VERSION ||--o{ QUALITY_REPORT : assessed_by
+    QUALITY_REPORT ||--o{ QUALITY_ISSUE : contains
+    DATASET ||--o{ DATASET_PERMISSION : grants
+    ORGANIZATION ||--o{ SEMANTIC_MODEL : defines
+    SEMANTIC_MODEL ||--o{ METRIC_DEFINITION : contains
+    SEMANTIC_MODEL ||--o{ DIMENSION_DEFINITION : contains
+    METRIC_DEFINITION ||--o{ METRIC_VERSION : versions
+    LINEAGE_EDGE }o--|| DATASET_VERSION : references
+    USER ||--o{ CONVERSATION : starts
+    CONVERSATION ||--o{ ANALYSIS_RUN : contains
+    ANALYSIS_RUN ||--o{ RUN_STEP : has
+    ANALYSIS_RUN ||--o{ EVIDENCE_RECORD : produces
+    ANALYSIS_RUN ||--o{ APPROVAL_REQUEST : may_need
+    ANALYSIS_RUN ||--o{ REPORT : produces
+    ANALYSIS_RUN ||--o{ LLM_USAGE : consumes
+    ANALYSIS_RUN ||--o{ QUERY_AUDIT : executes
+    ORGANIZATION ||--o{ AUDIT_EVENT : logs
+    ORGANIZATION ||--o{ JOB : queues
+```
+
+## 4. Table catalogue (key columns only)
+
+Conventions: UUIDv7 `id` PK; `org_id` FK on every tenant-owned table; `created_at`/`updated_at` `timestamptz` (UTC); soft delete via `deleted_at` where needed; `jsonb` only for genuinely variable structures.
+
+### Identity and access
+| Table | Key columns | Notes |
+|---|---|---|
+| `organizations` | id, name, slug, warehouse_schema, settings jsonb, llm_policy jsonb | `llm_policy`: allowed providers, data-sharing level, budgets |
+| `users` | id, email (unique, citext), password_hash, status, last_login_at | Password hash with Argon2id if local auth (D-11) |
+| `memberships` | user_id, org_id, role (`org_admin`/`data_steward`/`analyst`/`viewer`) | Unique (user_id, org_id) |
+| `groups`, `group_members` | id, org_id, name / group_id, user_id | |
+| `api_keys` | id, org_id, user_id, key_hash, scopes, expires_at | Only hash stored |
+
+### Data sources and datasets
+| Table | Key columns | Notes |
+|---|---|---|
+| `data_sources` | id, org_id, kind (`upload`/`postgres`/`rest`), name, config jsonb, secret_ref, health_status, last_success_at, failure_count | Credentials encrypted (envelope encryption); `secret_ref` points to encrypted blob |
+| `datasets` | id, org_id, source_id, name, description, owner_user_id, tags[], classification, current_version_id, certified bool | |
+| `dataset_versions` | id, dataset_id, version_no, warehouse_table, checksum, row_count, schema_snapshot jsonb, ingestion_job_id, watermark, status | Immutable after `ready` |
+| `dataset_columns` | id, version_id, name, ordinal, physical_type, semantic_type, is_pii, sensitivity, description | |
+| `column_profiles` | column_id, null_count, distinct_count, min, max, mean, median, stddev, top_values jsonb, histogram jsonb | |
+| `quality_rules` | id, dataset_id, rule_type, config jsonb, severity | |
+| `quality_reports` / `quality_issues` | report: version_id, score, blocking_count / issue: rule_id, column, severity, count, sample_row_ids jsonb | |
+| `dataset_permissions` | dataset_id, principal_type (user/group), principal_id, level (`read`/`edit`/`owner`) | |
+| `lineage_edges` | id, org_id, from_type, from_id, to_type, to_id, relation | Generic directed graph (source→version→metric→run→report) |
+
+### Semantic layer
+| Table | Key columns | Notes |
+|---|---|---|
+| `semantic_models` | id, org_id, name, version | Entities and joins |
+| `semantic_entities` | id, model_id, dataset_id, primary_key, time_column | |
+| `semantic_joins` | from_entity, to_entity, keys jsonb, cardinality | Join paths are allowlisted, not inferred at query time |
+| `dimension_definitions` | id, model_id, entity_id, name, column_expr, type, synonyms[] | |
+| `metric_definitions` / `metric_versions` | name, owner, synonyms[] / expression (restricted DSL), filters, grain, unit, format, valid_from | Versioned so old reports stay reproducible |
+
+### Analysis runs and evidence
+| Table | Key columns | Notes |
+|---|---|---|
+| `conversations` | id, org_id, user_id, title | |
+| `analysis_runs` | id, conversation_id, request_text, plan jsonb, status, budget jsonb, code_version, model_config jsonb, started_at, finished_at | |
+| `run_steps` | id, run_id, step_key, type, status, attempt, input_hash, output_ref, error jsonb, duration_ms | `step_key` + `input_hash` → idempotency |
+| `evidence_records` | id, run_id, kind, inputs jsonb, method jsonb, outputs jsonb, result_hash | Append-only |
+| `query_audit` | id, org_id, user_id, run_id, intent jsonb, sql_text, sql_hash, params jsonb, dataset_version_ids[], rows, duration_ms, status, rejection_reason | Every validated **and** rejected query |
+| `approval_requests` | id, run_id, action, details jsonb, status, decided_by, decided_at | |
+| `reports` | id, run_id, title, format, storage_key, verification_status | |
+| `forecast_runs` | id, run_id, metric, model, params, backtest_metrics jsonb | |
+| `llm_usage` | id, org_id, user_id, run_id, provider, model, prompt_tokens, completion_tokens, cost_usd, latency_ms, purpose | Source of cost dashboards |
+
+### Platform
+| Table | Key columns | Notes |
+|---|---|---|
+| `jobs` | id, org_id, type, payload jsonb, status, attempts, max_attempts, run_after, locked_by, locked_at, idempotency_key (unique) | Claimed with `FOR UPDATE SKIP LOCKED` |
+| `audit_events` | id, org_id, actor_id, action, target_type, target_id, details jsonb, ip, prev_hash, hash | Append-only; optional hash chain for tamper evidence |
+
+## 5. Knowledge schema (`kb`)
+| Table | Key columns |
+|---|---|
+| `documents` | id, org_id, title, mime_type, storage_key, checksum, classification, uploaded_by |
+| `document_permissions` | as `dataset_permissions` |
+| `chunks` | id, document_id, org_id, ordinal, text, section, page, token_count, `tsv tsvector`, `embedding vector(N)`, embedding_model |
+
+Indexes: HNSW on `embedding` (cosine), GIN on `tsv` (keyword search for hybrid retrieval), B-tree on (org_id, document_id). `N` depends on the chosen embedding model (D-09); changing models requires re-embedding, so `embedding_model` is stored per chunk.
+
+## 6. Warehouse tables (dynamic)
+
+- Naming: `wh_<org>.ds_<dataset_short_id>_v<version_no>` plus a view `wh_<org>.<dataset_name>` pointing at the current version → analyses can pin versions, users see friendly names.
+- Loaded with `COPY` for speed; columns typed from detection results; a technical `_ingested_at` and `_row_id` column added.
+- Indexes created on detected time columns and declared keys.
+- Old versions retained per retention policy, then dropped (metadata kept).
+
+## 7. Migrations, transactions, integrity
+
+- Alembic migrations for `app` and `kb`; every migration has a downgrade; CI runs upgrade → downgrade → upgrade on an empty database.
+- Foreign keys enforced; check constraints for enums/statuses; unique constraints for idempotency keys.
+- Unit-of-work pattern: one transaction per request or per job step.
+- Backups: `pg_dump` in dev; managed point-in-time recovery in cloud.
+
+## 8. Open questions
+- D-05 confirm schema-per-org warehouse + RLS for metadata.
+- D-09 embedding model/provider → vector dimension.
+- Whether a `fiscal_calendars` table is needed in MVP (likely yes for "last quarter" in non-calendar fiscal years — proposed as S priority in Phase 3).

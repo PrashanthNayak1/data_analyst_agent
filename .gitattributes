@@ -1,0 +1,5 @@
+# Normalise line endings so Windows and Linux CI produce identical files
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.xlsx binary
