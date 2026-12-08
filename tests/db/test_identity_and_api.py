@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, make_url
 
 from insight_engine.api.app import create_app
 from insight_engine.core.config import load_settings
@@ -97,7 +97,9 @@ def test_readiness_includes_database_check(app_engine: Engine) -> None:
 
 
 def test_readiness_fails_with_wrong_database_credentials(app_engine: Engine) -> None:
-    bad_url = APP_URL.replace("ie_app_dev_password", "wrong-password")
+    # Change the password whatever it is (local and CI use different ones).
+    bad_url = make_url(APP_URL).set(password="wrong-password").render_as_string(hide_password=False)
+    assert bad_url != APP_URL
     with _client(database_url=bad_url) as client:
         response = client.get("/health/ready")
         live = client.get("/health/live")
@@ -105,3 +107,26 @@ def test_readiness_fails_with_wrong_database_credentials(app_engine: Engine) -> 
     assert response.status_code == 503
     assert response.json()["checks"] == {"database": "failed"}
     assert live.status_code == 200  # liveness never depends on the database
+
+
+def test_seed_dev_identity_is_idempotent(migrator_engine: Engine, app_engine: Engine) -> None:
+    from sqlalchemy import text
+
+    from insight_engine.persistence.seed import seed_dev_identity
+
+    slug = "t-seed-idempotent"
+    email = "seed.idempotent@example.test"
+    try:
+        first = seed_dev_identity(migrator_engine, org_slug=slug, org_name="Seed", user_email=email)
+        second = seed_dev_identity(
+            migrator_engine, org_slug=slug, org_name="Seed", user_email=email
+        )
+
+        assert first == second
+        context = resolve_identity(create_session_factory(app_engine), email=email, org_slug=slug)
+        assert context is not None
+        assert context.role is OrgRole.ORG_ADMIN
+    finally:
+        with migrator_engine.begin() as conn:
+            conn.execute(text("DELETE FROM app.organizations WHERE slug = :s"), {"s": slug})
+            conn.execute(text("DELETE FROM app.users WHERE email = :e"), {"e": email})
