@@ -150,3 +150,27 @@ def mask_issue_samples(
         {k: (pii.MASK if k in {"value", "key"} and v is not None else v) for k, v in sample.items()}
         for sample in samples
     ]
+
+
+def effective_pii_columns(s: Session, dataset_id: uuid.UUID, version_id: uuid.UUID) -> set[str]:
+    """Columns treated as PII for one version: steward decisions, else detector suggestions."""
+    notes = annotations_for(s, dataset_id)
+    suggested = {
+        name
+        for name, details in s.execute(
+            select(DatasetColumn.name, ColumnProfile.details)
+            .join(ColumnProfile, ColumnProfile.column_id == DatasetColumn.id)
+            .where(DatasetColumn.version_id == version_id)
+        )
+        if details.get("pii_suggestion")
+    }
+    names = set(s.scalars(select(DatasetColumn.name).where(DatasetColumn.version_id == version_id)))
+    return {
+        name
+        for name in names
+        if pii.effective_classification(
+            notes[name].classification if name in notes else None,
+            name in suggested or None,
+        )
+        is ColumnClassification.PII
+    }

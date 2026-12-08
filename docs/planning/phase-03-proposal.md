@@ -1,6 +1,6 @@
 # Phase 3 Proposal — Semantic Layer, Catalog and Analytical Tools
 
-Status: **Approved** (2026-12-08), with D-23 to D-29 as recommended. Progress: 3a built and awaiting review (notes: ../learning/phase-03a-catalog-and-governance.md); 3b and 3c not started.
+Status: **Approved** (2026-12-08), with D-23 to D-29 as recommended. Progress: 3a **approved** 2026-12-08 (PR #1, notes: ../learning/phase-03a-catalog-and-governance.md); 3b **approved** 2026-12-08 (notes: ../learning/phase-03b-semantic-layer.md); 3c not started. The semantic-model and query API endpoints moved from 3b's scope to 3c (with the tools that use them); the Postgres connector (D-26) moves to its own 3d.
 
 ## 1. Current state (inspected 2026-12-08)
 

@@ -18,6 +18,7 @@ services:
       IE_MIGRATOR_PASSWORD: ${IE_MIGRATOR_PASSWORD:-ie_migrator_dev_password}
       IE_APP_PASSWORD: ${IE_APP_PASSWORD:-ie_app_dev_password}
       IE_INGEST_PASSWORD: ${IE_INGEST_PASSWORD:-ie_ingest_dev_password}
+      IE_QUERY_PASSWORD: ${IE_QUERY_PASSWORD:-ie_query_dev_password}
     ports:
       - "127.0.0.1:5432:5432"  # bind to localhost only, not to the whole network
     volumes:

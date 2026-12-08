@@ -71,8 +71,15 @@ class Settings(BaseSettings):
     # Connects as ie_ingest: owns the per-organisation warehouse schemas.
     # Used only by the worker, never by the API process.
     ingest_database_url: SecretStr | None = None
+    # Connects as ie_query (D-24): analytical queries only, each one switched to
+    # the organisation's read-only reader role inside a read-only transaction.
+    query_database_url: SecretStr | None = None
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_statement_timeout_ms: int = Field(default=30_000, ge=100, le=600_000)
+
+    # --- Analytical queries (Phase 3b) -------------------------------------------
+    query_statement_timeout_ms: int = Field(default=15_000, ge=100, le=600_000)
+    query_max_rows: int = Field(default=10_000, ge=1, le=1_000_000)
 
     # --- Uploads and ingestion (D-22) ---------------------------------------
     storage_dir: str = "data"

@@ -51,6 +51,10 @@ def dataset_table_name(dataset_id: uuid.UUID, version_no: int) -> str:
     return f"ds_{dataset_id.hex[-12:]}_v{version_no}"
 
 
+QUERY_ROLE = "ie_query"
+"""Login role for analytical queries; switches to one reader role per query (D-24)."""
+
+
 def reader_role_for(warehouse_schema: str) -> str:
     """``wh_acme`` -> ``ie_reader_acme``: the read-only role for one organisation."""
     return "ie_reader_" + warehouse_schema.removeprefix("wh_")

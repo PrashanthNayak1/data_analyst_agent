@@ -62,6 +62,13 @@ class QueryRejectedError(InsightError):
     default_message = "The query was rejected by the safety policy."
 
 
+class QueryFailedError(InsightError):
+    """The database could not finish an accepted query (timeout, missing table...)."""
+
+    code = "query_failed"
+    default_message = "The query could not be completed. Try again or narrow it down."
+
+
 class DataQualityError(InsightError):
     code = "data_quality_error"
     default_message = "The data does not meet the quality required for this operation."
