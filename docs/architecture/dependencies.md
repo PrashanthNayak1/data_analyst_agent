@@ -12,6 +12,10 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | pydantic | 2.14.4 | MIT | Data validation and typed models | attrs + cattrs, dataclasses |
 | pydantic-settings | 2.16.4 | MIT | Typed configuration from environment | python-decouple, dynaconf |
 | structlog | 26.1.0 | MIT / Apache-2.0 | Structured JSON logging, context variables, redaction | stdlib `logging` + python-json-logger |
+| sqlalchemy | 2.1.10 | MIT | ORM + Core SQL toolkit, connection pooling (Phase 2a, D-18) | raw psycopg; Peewee |
+| psycopg (+ psycopg-binary) | 3.3.9 | LGPL-3.0 (used unmodified as a library) | PostgreSQL driver; COPY support for bulk loads | psycopg2 (legacy); asyncpg (async-only, D-19) |
+| alembic | 1.20.1 | MIT | Schema migrations for the `app` schema | hand-written SQL scripts; Flyway |
+| mako, markupsafe, tzdata | (transitive) | MIT / BSD-3 / Apache-2.0 | Alembic templates; psycopg time zones on Windows | — |
 
 ## Development only
 
@@ -26,6 +30,8 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | pre-commit | 4.7.0 | MIT | Runs checks before each commit |
 
 ## Change notes
+
+- **2026-12-08 — Phase 2a database dependencies added** (D-18): sqlalchemy, psycopg[binary], alembic. `pip-audit`: no known vulnerabilities. pandas, numpy, openpyxl, charset-normalizer and python-multipart are deferred to 2b/2c, when first used.
 
 - **2026-12-08 — `httpx` replaced by `httpx2` (dev only).** The installed Starlette version deprecates `httpx` for `TestClient` and prefers `httpx2` (see `starlette/testclient.py`). Because pytest treats warnings as errors, the deprecation failed the test run. We switched to the supported package instead of suppressing the warning. Runtime code is unaffected.
 

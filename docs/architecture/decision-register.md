@@ -25,3 +25,8 @@ Statuses: **Proposed** → **Approved** / **Rejected** / **Superseded**.
 | D-15 | Phase order changes | Tenancy model in Phase 2, evidence model in Phase 3, swap NL analytics before orchestration, tracing from Phase 4, MVP checkpoint | Original order | **Approved** (2026-12-08) |
 | D-16 | Primary LLM for development | Start with one provider's cost-efficient model for dev; second provider added in Phase 4 via adapter | Both from day one | Open — **awaiting your answer: OpenAI, Gemini or both?** |
 | D-17 | Analytical engine | PostgreSQL for warehouse queries; DuckDB only if profiling misses performance targets | DuckDB/ClickHouse from start | **Approved** (2026-12-08) |
+| D-18 | Phase 2 runtime dependencies | sqlalchemy 2, psycopg[binary] 3, alembic, pandas, numpy, openpyxl, charset-normalizer, python-multipart (added when first needed) | asyncpg; Polars | **Approved** (2026-12-08) |
+| D-19 | Sync vs async DB access | Synchronous SQLAlchemy in Phase 2 | Async SQLAlchemy + asyncpg | **Approved** (2026-12-08) |
+| D-20 | Database in tests | Real PostgreSQL: Compose container locally (`insight_engine_test`), service container in CI | testcontainers; SQLite | **Approved** (2026-12-08) |
+| D-21 | Development identity | Seeded dev org/user, allowed only when `IE_ENVIRONMENT` is local/test | Minimal real login now | **Approved** (2026-12-08) |
+| D-22 | Upload limits | 100 MB, 2 M rows, 500 columns per file; configurable | Other limits | **Approved** (2026-12-08) |

@@ -36,3 +36,4 @@ This folder is your personal engineering notebook for the project. Each phase ad
 
 - [Phase 0 — Requirements and architecture](phase-00-requirements-and-architecture.md)
 - [Phase 1 — Engineering foundation](phase-01-engineering-foundation.md)
+- [Phase 2a — Database foundation](phase-02a-database-foundation.md)

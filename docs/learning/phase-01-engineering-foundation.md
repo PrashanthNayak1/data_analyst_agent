@@ -98,7 +98,7 @@ errors: InsightError → handler → problem+json;  unexpected → middleware �
 - `ruff check`, `ruff format --check`, `mypy` (strict, `src` + `tests`), `lint-imports` (3 contracts kept): all clean.
 - `pip-audit` on the locked dependencies: no known vulnerabilities.
 - Manual smoke test: invalid `IE_API_PORT` exits with code 1 and a clear message; the real server serves `/health/live` 200 and `/health/ready` 200, sends `X-Request-ID`, returns a problem-details 404 for unknown paths, and writes JSON logs.
-- **Not yet verified:** the GitHub Actions run, which needs the GitHub repository.
+- GitHub Actions CI on the first push (run 48014336020): **passed**. Both jobs succeeded: "Lint, type-check, test" and "Secret scan".
 
 ## 7. Knowledge check (answer before reading answers)
 1. What is the difference between `pyproject.toml` and `uv.lock`, and which one guarantees CI runs the same versions as your laptop?

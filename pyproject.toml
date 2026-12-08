@@ -5,15 +5,19 @@ description = "Enterprise AI Business Intelligence Platform"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.165.2",
+    "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
     "structlog>=26.1.0",
     "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
 insight-engine-api = "insight_engine.api.server:run"
+insight-engine-db = "insight_engine.persistence.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -49,6 +53,8 @@ select = [
     "S101",  # assert is how pytest works
     "S105", "S106",  # fake secrets are test data (e.g. redaction tests)
 ]
+# Migrations build DDL (policies, grants) from module constants, never from input.
+"src/insight_engine/persistence/migrations/**" = ["S608"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
@@ -68,6 +74,9 @@ warn_required_dynamic_aliases = true
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true
+markers = [
+    "db: needs the PostgreSQL test database (docker compose up -d postgres)",
+]
 filterwarnings = ["error"]
 
 [tool.coverage.run]

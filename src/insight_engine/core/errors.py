@@ -42,6 +42,11 @@ class NotFoundError(InsightError):
     default_message = "The requested resource was not found."
 
 
+class AuthenticationRequiredError(InsightError):
+    code = "authentication_required"
+    default_message = "Authentication is required."
+
+
 class PermissionDeniedError(InsightError):
     code = "permission_denied"
     default_message = "You do not have permission to perform this action."

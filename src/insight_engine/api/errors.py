@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from insight_engine.core.errors import (
+    AuthenticationRequiredError,
     ConfigurationError,
     ConflictError,
     DataQualityError,
@@ -38,6 +39,7 @@ PROBLEM_JSON = "application/problem+json"
 STATUS_BY_ERROR: dict[type[InsightError], HTTPStatus] = {
     ValidationFailedError: HTTPStatus.UNPROCESSABLE_ENTITY,
     NotFoundError: HTTPStatus.NOT_FOUND,
+    AuthenticationRequiredError: HTTPStatus.UNAUTHORIZED,
     PermissionDeniedError: HTTPStatus.FORBIDDEN,
     ConflictError: HTTPStatus.CONFLICT,
     QueryRejectedError: HTTPStatus.UNPROCESSABLE_ENTITY,

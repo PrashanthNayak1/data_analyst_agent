@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Creates the database roles and databases for Insight Engine.
+#
+# Runs automatically inside the Postgres container on first start
+# (docker-entrypoint-initdb.d), and is run explicitly in CI.
+#
+# Roles (least privilege, see docs/architecture/06-database-design.md section 2):
+#   ie_migrator  owns the databases and schemas; used only by Alembic migrations
+#   ie_app       the running application; DML only, subject to row-level security
+#   ie_ingest    ingestion worker; warehouse loading (privileges granted in Phase 2b)
+#
+# Passwords come from environment variables and are passed to psql as
+# variables (:'name'), so they are quoted safely and never spliced into SQL.
+set -euo pipefail
+
+: "${IE_MIGRATOR_PASSWORD:?IE_MIGRATOR_PASSWORD must be set}"
+: "${IE_APP_PASSWORD:?IE_APP_PASSWORD must be set}"
+: "${IE_INGEST_PASSWORD:?IE_INGEST_PASSWORD must be set}"
+
+PSQL=(psql -v ON_ERROR_STOP=1 --no-psqlrc --username "${POSTGRES_USER:-postgres}")
+
+"${PSQL[@]}" --dbname postgres \
+  -v migrator_pw="$IE_MIGRATOR_PASSWORD" \
+  -v app_pw="$IE_APP_PASSWORD" \
+  -v ingest_pw="$IE_INGEST_PASSWORD" <<'SQL'
+CREATE ROLE ie_migrator LOGIN PASSWORD :'migrator_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE ie_app      LOGIN PASSWORD :'app_pw'      NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE ie_ingest   LOGIN PASSWORD :'ingest_pw'   NOSUPERUSER NOCREATEDB NOCREATEROLE;
+
+CREATE DATABASE insight_engine      OWNER ie_migrator;
+CREATE DATABASE insight_engine_test OWNER ie_migrator;
+SQL
+
+for db in insight_engine insight_engine_test; do
+  "${PSQL[@]}" --dbname "$db" -v db="$db" <<'SQL'
+-- Nobody may connect unless explicitly granted.
+REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+GRANT CONNECT, CREATE, TEMPORARY ON DATABASE :"db" TO ie_migrator;
+GRANT CONNECT ON DATABASE :"db" TO ie_app, ie_ingest;
+-- No role may create objects in the public schema.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SQL
+done
+
+echo "Insight Engine roles and databases created."

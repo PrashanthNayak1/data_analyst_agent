@@ -1,0 +1,43 @@
+# Local development services. Start with:  docker compose up -d postgres
+#
+# Only PostgreSQL runs in Docker during development; the API and worker run
+# natively from the uv virtual environment (keeps RAM usage low, easy debugging).
+# Passwords here are development defaults; override them in your local .env.
+
+name: insight-engine
+
+services:
+  postgres:
+    # pgvector image = official PostgreSQL + the vector extension (needed in Phase 8).
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres  # bootstrap superuser: used only by the init script
+      POSTGRES_PASSWORD: ${IE_PG_SUPERUSER_PASSWORD:-postgres_dev_password}
+      POSTGRES_DB: postgres
+      IE_MIGRATOR_PASSWORD: ${IE_MIGRATOR_PASSWORD:-ie_migrator_dev_password}
+      IE_APP_PASSWORD: ${IE_APP_PASSWORD:-ie_app_dev_password}
+      IE_INGEST_PASSWORD: ${IE_INGEST_PASSWORD:-ie_ingest_dev_password}
+    ports:
+      - "127.0.0.1:5432:5432"  # bind to localhost only, not to the whole network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Scripts here run once, when the data volume is first created.
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=50
+      - -c
+      - log_statement=ddl
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

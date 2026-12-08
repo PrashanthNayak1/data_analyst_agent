@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from insight_engine.core.errors import (
+    AuthenticationRequiredError,
     ConfigurationError,
     ConflictError,
     DataQualityError,
@@ -19,6 +20,7 @@ from insight_engine.core.errors import (
 ALL_ERRORS: list[type[InsightError]] = [
     ConfigurationError,
     ValidationFailedError,
+    AuthenticationRequiredError,
     NotFoundError,
     PermissionDeniedError,
     ConflictError,

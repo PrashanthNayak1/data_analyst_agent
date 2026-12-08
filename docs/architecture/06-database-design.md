@@ -137,7 +137,16 @@ Indexes: HNSW on `embedding` (cosine), GIN on `tsv` (keyword search for hybrid r
 - Unit-of-work pattern: one transaction per request or per job step.
 - Backups: `pg_dump` in dev; managed point-in-time recovery in cloud.
 
-## 8. Open questions
+## 8. Implementation notes (Phase 2a, as built)
+
+- Roles and databases are created by `infra/postgres/init/01-roles-and-databases.sh` (Docker first start and CI). `ie_migrator` owns both databases (`insight_engine`, `insight_engine_test`); `PUBLIC` has no connect right.
+- Migration `0001` creates the `app` schema, the `citext` extension, all Phase 2a tables, and the security model. `alembic_version` lives in `public`; `ie_app` may only read it (readiness check).
+- RLS: policy `tenant_isolation` on every tenant table plus `organizations`, comparing `org_id` with `NULLIF(current_setting('app.current_org_id', true), '')::uuid`. `users` has policy `members_of_current_org`. Policies target `ie_app`; the owner role is deliberately not forced (`FORCE ROW LEVEL SECURITY` is off) so migrations, seeding and SECURITY DEFINER functions work.
+- `app.resolve_identity(email, org_slug)`: SECURITY DEFINER function with a pinned `search_path`; the only way for `ie_app` to look up a membership before a tenant context exists. Uses `OPERATOR(public.=)` for case-insensitive `citext` comparison.
+- The tenant context is set per transaction by `UnitOfWork` with `set_config(..., true)` and cannot leak between pooled connections (tested).
+- Not yet built: `ie_ingest` privileges and per-org reader roles (2b), job-claim function for cross-tenant workers (2b), quality tables (2c).
+
+## 9. Open questions
 - D-05 confirm schema-per-org warehouse + RLS for metadata.
 - D-09 embedding model/provider → vector dimension.
 - Whether a `fiscal_calendars` table is needed in MVP (likely yes for "last quarter" in non-calendar fiscal years — proposed as S priority in Phase 3).

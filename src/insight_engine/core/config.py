@@ -12,9 +12,9 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from insight_engine.core.errors import ConfigurationError
@@ -61,6 +61,23 @@ class Settings(BaseSettings):
     # pydantic-settings' default behaviour of expecting JSON for list fields.
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
+    # --- Database -----------------------------------------------------------
+    # SecretStr: the URL contains a password, so it is masked in repr/logs.
+    # database_url connects as the least-privileged application role (ie_app);
+    # migration_database_url connects as the schema owner (ie_migrator) and is
+    # used only by Alembic, never by the running application.
+    database_url: SecretStr | None = None
+    migration_database_url: SecretStr | None = None
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_statement_timeout_ms: int = Field(default=30_000, ge=100, le=600_000)
+
+    # --- Development identity (ADR / D-21) -----------------------------------
+    # Until real login exists (Phase 11), local/test requests run as a seeded
+    # development user. This is refused in staging and production.
+    dev_identity_enabled: bool = False
+    dev_org_slug: str = Field(default="dev-org", pattern=r"^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$")
+    dev_user_email: str = "dev.user@example.test"
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
@@ -78,9 +95,27 @@ class Settings(BaseSettings):
                 raise ValueError(f"CORS origin must start with http:// or https://: {origin!r}")
         return origins
 
+    @model_validator(mode="after")
+    def _dev_identity_only_outside_deployed_environments(self) -> Self:
+        if self.dev_identity_enabled and self.environment not in (
+            Environment.LOCAL,
+            Environment.TEST,
+        ):
+            raise ValueError(
+                "dev_identity_enabled is only allowed when IE_ENVIRONMENT is local or test"
+            )
+        return self
+
     @property
     def is_production(self) -> bool:
         return self.environment is Environment.PRODUCTION
+
+
+def _describe(loc: tuple[int | str, ...], msg: str) -> str:
+    """Format one validation error, naming the environment variable when known."""
+    if not loc:  # model-level rule spanning several settings
+        return msg
+    return f"IE_{'_'.join(str(part) for part in loc).upper()}: {msg}"
 
 
 def load_settings(**overrides: object) -> Settings:
@@ -92,10 +127,7 @@ def load_settings(**overrides: object) -> Settings:
     try:
         return Settings(**overrides)  # type: ignore[arg-type]
     except ValidationError as exc:
-        problems = "; ".join(
-            f"IE_{'_'.join(str(p) for p in err['loc']).upper()}: {err['msg']}"
-            for err in exc.errors()
-        )
+        problems = "; ".join(_describe(err["loc"], err["msg"]) for err in exc.errors())
         raise ConfigurationError(f"Invalid configuration - {problems}") from exc
 
 

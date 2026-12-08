@@ -2,7 +2,7 @@
 
 An agentic AI business-intelligence platform: connect business data, ask questions in natural language, investigate performance, detect anomalies, find root causes, forecast, and produce evidence-backed reports. The LLM plans and explains; deterministic SQL and Python compute every number.
 
-**Status:** Phase 1 (engineering foundation) implemented, awaiting review. See the [documentation index](docs/README.md).
+**Status:** Phase 2a (database foundation) implemented, awaiting review. Phases 0-1 approved. See the [documentation index](docs/README.md).
 
 ## Developer quick start (Windows PowerShell)
 
@@ -19,14 +19,22 @@ uv sync
 # Local configuration (never commit .env)
 Copy-Item .env.example .env
 
+# Start PostgreSQL (Docker Desktop must be running), create the schema, seed a dev user
+docker compose up -d postgres
+uv run alembic upgrade head
+uv run insight-engine-db seed-dev
+
 # Run the API on http://127.0.0.1:8000  (interactive docs at /docs)
 uv run insight-engine-api
+# then open http://127.0.0.1:8000/api/v1/me and http://127.0.0.1:8000/health/ready
 ```
 
 ## Quality checks (the same ones CI runs)
 
 ```powershell
-uv run pytest --cov          # tests + coverage (threshold 85%)
+uv run pytest --cov          # all tests incl. database (needs postgres running)
+uv run pytest -m "not db"    # tests that need no database
+uv run alembic check         # models and migrations in sync
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run mypy                  # strict type checking

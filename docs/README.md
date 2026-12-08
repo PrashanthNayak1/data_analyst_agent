@@ -17,6 +17,7 @@ Phase 0 requirements and architecture package. Phase 0 approved on 2026-12-08; d
 | 10 | [Technology evaluation](planning/10-technology-evaluation.md) | Adopt/hold/reject with licences and risks |
 | 11 | [Risks and mitigations](planning/11-risks-and-mitigations.md) | Risk register |
 | 12 | [Development roadmap](planning/12-development-roadmap.md) | Phases, exit criteria, MVP |
+| — | [Phase 2 proposal](planning/phase-02-proposal.md) | Scope, exit criteria and decisions for Phase 2 |
 | — | [Decision register](architecture/decision-register.md) | Decisions awaiting approval |
 | — | [Architecture decision records](adr/README.md) | Accepted decisions with context and consequences |
 | — | [Dependency log](architecture/dependencies.md) | Every dependency, licence and reason |

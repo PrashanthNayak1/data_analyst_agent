@@ -103,3 +103,26 @@ def test_get_settings_is_cached_until_cleared(monkeypatch: pytest.MonkeyPatch) -
 
     get_settings.cache_clear()
     assert get_settings().api_port == 9100
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_dev_identity_is_refused_outside_local_and_test(
+    monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    monkeypatch.setenv("IE_ENVIRONMENT", environment)
+    monkeypatch.setenv("IE_DEV_IDENTITY_ENABLED", "true")
+
+    with pytest.raises(
+        ConfigurationError, match="only allowed when IE_ENVIRONMENT is local or test"
+    ):
+        load_settings(_env_file=None)
+
+
+def test_database_urls_are_masked_in_repr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("IE_DATABASE_URL", "postgresql+psycopg://u:topsecret@127.0.0.1/db")
+
+    settings = load_settings(_env_file=None)
+
+    assert "topsecret" not in repr(settings)
+    assert settings.database_url is not None
+    assert "topsecret" in settings.database_url.get_secret_value()

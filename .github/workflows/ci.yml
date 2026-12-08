@@ -16,13 +16,42 @@ jobs:
   quality:
     name: Lint, type-check, test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    # Throwaway database for tests (D-20). Credentials below exist only inside
+    # this short-lived CI container; they are not secrets.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_superuser_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     env:
       UV_LOCKED: "1"  # fail if uv.lock is out of date with pyproject.toml
+      IE_TEST_DATABASE_URL: postgresql+psycopg://ie_app:ci_app_password@127.0.0.1:5432/insight_engine_test
+      IE_TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://ie_migrator:ci_migrator_password@127.0.0.1:5432/insight_engine_test
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Create database roles and databases
+        # Same bootstrap script the local Docker container runs on first start.
+        env:
+          PGHOST: 127.0.0.1
+          PGPASSWORD: ci_superuser_password
+          POSTGRES_USER: postgres
+          IE_MIGRATOR_PASSWORD: ci_migrator_password
+          IE_APP_PASSWORD: ci_app_password
+          IE_INGEST_PASSWORD: ci_ingest_password
+        run: bash infra/postgres/init/01-roles-and-databases.sh
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
@@ -49,7 +78,14 @@ jobs:
       - name: Architecture boundaries
         run: uv run lint-imports
 
-      - name: Tests with coverage
+      - name: Models and migrations in sync
+        env:
+          IE_MIGRATION_DATABASE_URL: postgresql+psycopg://ie_migrator:ci_migrator_password@127.0.0.1:5432/insight_engine_test
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+
+      - name: Tests with coverage (unit, API and database)
         run: uv run pytest --cov --cov-report=term-missing --cov-report=xml
 
   secrets:
