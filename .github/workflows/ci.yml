@@ -38,6 +38,7 @@ jobs:
       IE_TEST_DATABASE_URL: postgresql+psycopg://ie_app:ci_app_password@127.0.0.1:5432/insight_engine_test
       IE_TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://ie_migrator:ci_migrator_password@127.0.0.1:5432/insight_engine_test
       IE_TEST_INGEST_DATABASE_URL: postgresql+psycopg://ie_ingest:ci_ingest_password@127.0.0.1:5432/insight_engine_test
+      IE_TEST_QUERY_DATABASE_URL: postgresql+psycopg://ie_query:ci_query_password@127.0.0.1:5432/insight_engine_test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +53,7 @@ jobs:
           IE_MIGRATOR_PASSWORD: ci_migrator_password
           IE_APP_PASSWORD: ci_app_password
           IE_INGEST_PASSWORD: ci_ingest_password
+          IE_QUERY_PASSWORD: ci_query_password
         run: bash infra/postgres/init/01-roles-and-databases.sh
 
       - name: Install uv

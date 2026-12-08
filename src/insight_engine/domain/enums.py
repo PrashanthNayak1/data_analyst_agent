@@ -86,3 +86,19 @@ class LineageNodeType(StrEnum):
     DATA_SOURCE = "data_source"
     DATASET_VERSION = "dataset_version"
     QUALITY_REPORT = "quality_report"
+
+
+class QueryStatus(StrEnum):
+    """Outcome of one analytical query, as recorded in ``query_audit``."""
+
+    SUCCEEDED = "succeeded"
+    REJECTED = "rejected"  # refused before reaching the database (validation, permissions)
+    FAILED = "failed"  # the database returned an error (timeout, missing table...)
+
+
+class TimeGrain(StrEnum):
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+    QUARTER = "quarter"  # fiscal quarter when the organisation's fiscal year is shifted
+    YEAR = "year"  # fiscal year likewise

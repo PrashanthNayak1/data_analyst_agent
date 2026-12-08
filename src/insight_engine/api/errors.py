@@ -29,6 +29,7 @@ from insight_engine.core.errors import (
     NotFoundError,
     PermissionDeniedError,
     ProviderError,
+    QueryFailedError,
     QueryRejectedError,
     ValidationFailedError,
 )
@@ -43,6 +44,7 @@ STATUS_BY_ERROR: dict[type[InsightError], HTTPStatus] = {
     PermissionDeniedError: HTTPStatus.FORBIDDEN,
     ConflictError: HTTPStatus.CONFLICT,
     QueryRejectedError: HTTPStatus.UNPROCESSABLE_ENTITY,
+    QueryFailedError: HTTPStatus.SERVICE_UNAVAILABLE,
     DataQualityError: HTTPStatus.UNPROCESSABLE_ENTITY,
     ProviderError: HTTPStatus.BAD_GATEWAY,
     ConfigurationError: HTTPStatus.INTERNAL_SERVER_ERROR,

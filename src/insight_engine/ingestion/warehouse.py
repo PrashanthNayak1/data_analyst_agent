@@ -25,11 +25,14 @@ import psycopg
 from psycopg import sql
 
 from insight_engine.core.errors import DataQualityError
-from insight_engine.ingestion.naming import reader_role_for
+from insight_engine.core.logging import get_logger
+from insight_engine.ingestion.naming import QUERY_ROLE, reader_role_for
 
 ROW_ID = "_row_id"
 SOURCE_LINE = "_source_line"
 INTERNAL_COLUMNS = (ROW_ID, SOURCE_LINE)
+
+log = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,17 @@ def ensure_org_warehouse(conn: psycopg.Connection, schema: str) -> str:
                 sql.Identifier(schema), sql.Identifier(role)
             )
         )
+        # The query role may *switch to* the reader role (SET ROLE) but does not
+        # inherit its privileges, so without SET ROLE it can read nothing (D-24).
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (QUERY_ROLE,))
+        if cur.fetchone() is not None:
+            cur.execute(
+                sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET TRUE").format(
+                    sql.Identifier(role), sql.Identifier(QUERY_ROLE)
+                )
+            )
+        else:  # pragma: no cover - only before the 3b infrastructure change is applied
+            log.warning("query_role_missing", role=QUERY_ROLE, reader_role=role)
     return role
 
 

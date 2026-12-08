@@ -26,6 +26,7 @@ Alternative considered: separate databases per tenant — strongest isolation bu
 | `ie_app` | DML on `app`, `kb`, `lg`; subject to RLS | DDL; access `wh_*` |
 | `ie_ingest` | Create/insert tables in `wh_*` | Read `app` secrets columns |
 | `ie_reader_<org>` | `SELECT` on `wh_<org>` only; `default_transaction_read_only = on`; `statement_timeout` set | Anything else |
+| `ie_query` (3b) | Log in; `SET LOCAL ROLE ie_reader_<org>` (member `WITH INHERIT FALSE, SET TRUE`); `CONNECT` | Read anything without switching role; DDL; `app` schema; switch to application roles |
 
 ## 3. Entity-relationship overview (`app` schema)
 
@@ -174,6 +175,23 @@ Indexes: HNSW on `embedding` (cosine), GIN on `tsv` (keyword search for hybrid r
 - Assessment runs as job `assess_version`, enqueued in the same transaction that marks a version ready. It reads the warehouse as `ie_ingest` in a **read-only** transaction and stores results as `ie_app`.
 - A new current version resets `datasets.certified`. Certification is refused while the latest report of the current version has a blocking issue.
 - Referential-integrity rules (FR-DQ-04) are deferred to Phase 3: they need declared relationships between datasets, which arrive with the semantic layer.
+
+### Phase 3b additions (as built)
+
+The planned `semantic_models` / `dimension_definitions` / `metric_definitions` tables were simplified: one model per organisation, so no model table.
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `semantic_entities` | id, org_id, dataset_id (unique), name, primary_key, time_column | The primary key must be unique and non-null in the current profile when declared |
+| `semantic_joins` | from_entity_id, to_entity_id, from_column | Always points at the target's primary key, so every join is many-to-one. Unique per entity pair, no self-joins. The graph must stay unambiguous (one path between two entities) |
+| `semantic_dimensions` | entity_id, name, column, label, synonyms | Shares one namespace with metrics |
+| `metrics` | name, entity_id, owner_user_id, current_version_no | |
+| `metric_versions` | metric_id, version_no, kind (simple/derived), expression, filter, unit, format, synonyms, definition_hash | **Append-only** (`ie_app`: SELECT, INSERT). A new version only when the canonical definition changes |
+| `query_audit` | user_id, run_id, status (succeeded/rejected/failed), intent, sql_text, sql_hash, params, dataset_version_ids, metric_version_ids, row_count, truncated, duration_ms, error | **Append-only**. Each attempt written in its own transaction, so rejected and failed queries are kept too |
+
+- Migration `0005`; all six tables carry the `tenant_isolation` RLS policy.
+- Queries join the **versioned tables** (`ds_<id>_v<n>`), not the dataset views, so a result names the exact versions it read.
+- `ensure_org_warehouse` grants each new reader role to `ie_query`. Existing installations run `infra/postgres/changes/2026-12-08-query-role.sql` once.
 
 ## 9. Open questions
 - D-05 confirm schema-per-org warehouse + RLS for metadata.

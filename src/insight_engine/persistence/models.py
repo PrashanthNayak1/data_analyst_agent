@@ -41,6 +41,7 @@ from insight_engine.domain.enums import (
     OrgRole,
     QualityRuleType,
     QualitySeverity,
+    QueryStatus,
     SourceHealth,
     sql_in_list,
 )
@@ -517,6 +518,189 @@ class LineageEdge(UUIDPrimaryKeyMixin, Base):
     )
 
 
+# ----------------------------------------------------------------------------- semantic layer (3b)
+
+IDENTIFIER_CHECK = "~ '^[a-z][a-z0-9_]{0,62}$'"
+
+
+class SemanticEntity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A dataset as the semantic layer sees it: a name, a primary key and a time column."""
+
+    __tablename__ = "semantic_entities"
+    __table_args__ = (
+        UniqueConstraint("org_id", "name"),
+        UniqueConstraint("dataset_id"),
+        CheckConstraint(f"name {IDENTIFIER_CHECK}", name="name_format"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.datasets.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(63), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    # Verified unique and non-null against the data when declared; joins may only
+    # point at a primary key, which is what makes every join many-to-one.
+    primary_key: Mapped[str] = mapped_column(String(63), nullable=False)
+    time_column: Mapped[str | None] = mapped_column(String(63))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+
+
+class SemanticJoin(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """``from_entity.from_column`` references ``to_entity``'s primary key (many-to-one)."""
+
+    __tablename__ = "semantic_joins"
+    __table_args__ = (
+        UniqueConstraint("from_entity_id", "to_entity_id"),
+        CheckConstraint("from_entity_id <> to_entity_id", name="not_self"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    from_entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.semantic_entities.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    to_entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.semantic_entities.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    from_column: Mapped[str] = mapped_column(String(63), nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+
+
+class SemanticDimension(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A column people group and filter by, under a business name."""
+
+    __tablename__ = "semantic_dimensions"
+    __table_args__ = (
+        UniqueConstraint("org_id", "name"),
+        CheckConstraint(f"name {IDENTIFIER_CHECK}", name="name_format"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.semantic_entities.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(63), nullable=False)
+    column_name: Mapped[str] = mapped_column(String(63), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    synonyms: Mapped[list[str]] = mapped_column(
+        ARRAY(String(100)), nullable=False, server_default=text("'{}'")
+    )
+
+
+class Metric(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A named business metric. Its definition lives in immutable ``metric_versions``."""
+
+    __tablename__ = "metrics"
+    __table_args__ = (
+        UniqueConstraint("org_id", "name"),
+        CheckConstraint(f"name {IDENTIFIER_CHECK}", name="name_format"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    name: Mapped[str] = mapped_column(String(63), nullable=False)
+    entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.semantic_entities.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+    current_version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class MetricVersion(UUIDPrimaryKeyMixin, Base):
+    """One immutable definition of a metric. Results record the version they used."""
+
+    __tablename__ = "metric_versions"
+    __table_args__ = (
+        UniqueConstraint("metric_id", "version_no"),
+        CheckConstraint("version_no >= 1", name="version_no_positive"),
+        CheckConstraint("kind IN ('simple', 'derived')", name="kind_valid"),
+        CheckConstraint("definition_hash ~ '^[0-9a-f]{64}$'", name="definition_hash_format"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    metric_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.metrics.id", ondelete="CASCADE"), nullable=False
+    )
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    # simple: aggregates over the entity's columns; derived: arithmetic over other metrics.
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    expression: Mapped[str] = mapped_column(Text, nullable=False)
+    filter: Mapped[str | None] = mapped_column(Text)  # row condition, simple metrics only
+    label: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(30))
+    format: Mapped[str | None] = mapped_column(String(30))
+    synonyms: Mapped[list[str]] = mapped_column(
+        ARRAY(String(100)), nullable=False, server_default=text("'{}'")
+    )
+    # Canonical form of the definition: equal hashes mean equal SQL.
+    definition_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class QueryAudit(UUIDPrimaryKeyMixin, Base):
+    """Append-only record of every analytical query, including rejected ones (D-25)."""
+
+    __tablename__ = "query_audit"
+    __table_args__ = (
+        Index("ix_query_audit_org_id_created_at", "org_id", "created_at"),
+        CheckConstraint(f"status IN ({sql_in_list(QueryStatus)})", name="status_valid"),
+    )
+
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(ORG_FK, ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    intent: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    sql_text: Mapped[str | None] = mapped_column(Text)
+    sql_hash: Mapped[str | None] = mapped_column(String(64))
+    params: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    dataset_version_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), nullable=False, server_default=text("'{}'")
+    )
+    metric_version_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), nullable=False, server_default=text("'{}'")
+    )
+    row_count: Mapped[int | None] = mapped_column(Integer)
+    truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str | None] = mapped_column(Text)
+    # Phase 6 links queries to analysis runs; until then, where the query came from.
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    context: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 TENANT_TABLES: tuple[str, ...] = (
     "memberships",
     "data_sources",
@@ -532,5 +716,11 @@ TENANT_TABLES: tuple[str, ...] = (
     "dataset_permissions",
     "column_annotations",
     "lineage_edges",
+    "semantic_entities",
+    "semantic_joins",
+    "semantic_dimensions",
+    "metrics",
+    "metric_versions",
+    "query_audit",
 )
 """Tables with an org_id column protected by the tenant_isolation RLS policy."""

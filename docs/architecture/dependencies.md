@@ -19,6 +19,7 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | openpyxl (+ et-xmlfile) | 3.1.5 (2.0.0) | MIT | Read `.xlsx` workbooks in streaming read-only mode (Phase 2b) | pandas.read_excel (loads the whole sheet into memory); python-calamine (Rust, fewer options for sheet state) |
 | charset-normalizer | 3.5.3 | MIT | Guess the encoding of non-UTF-8 CSV files | chardet (LGPL, slower); cchardet (unmaintained) |
 | python-multipart | 0.0.34 | Apache-2.0 | Multipart form parsing for FastAPI file uploads | — (FastAPI's required choice) |
+| sqlglot | 30.38.0 | MIT | Parse metric expressions into an AST so they can be allowlisted node by node and rewritten safely (Phase 3b, D-23) | Hand-written expression parser (more code to secure); pglast (PostgreSQL-only C extension, no rewriting helpers) |
 
 ## Development only
 
@@ -39,6 +40,8 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 - **2026-12-08 — Phase 2a database dependencies added** (D-18): sqlalchemy, psycopg[binary], alembic. `pip-audit`: no known vulnerabilities. pandas, numpy, openpyxl, charset-normalizer and python-multipart are deferred to 2b/2c, when first used.
 
 - **2026-12-08 — Phase 2c: pandas added as a dev-only dependency** (narrower than D-18, which approved it as a runtime dependency). Profiling runs in SQL, so production code does not need pandas. mypy ignores pandas' missing type stubs rather than adding `pandas-stubs`. `pip-audit` (runtime set): no known vulnerabilities.
+
+- **2026-12-08 — Phase 3b: sqlglot added** (D-23), pinned to `>=30.38,<30.39`. sqlglot changes its AST classes between minor releases (30.x renamed the base class to `exp.Expr`), and the allowlist names those classes, so every upgrade must be a reviewed change with the expression tests re-run. Pure Python, no transitive dependencies. `pip-audit` (all groups): no known vulnerabilities.
 
 - **2026-12-08 — Phase 2b ingestion dependencies added:** openpyxl, charset-normalizer, python-multipart; dev: types-openpyxl. `pip-audit`: no known vulnerabilities. pandas/numpy are still **not** added. Ingestion streams rows with the standard-library `csv` module, which keeps memory constant. pandas is reconsidered for profiling and analytics (2c / Phase 7).
 

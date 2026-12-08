@@ -94,7 +94,7 @@ API request ─► SecurityContext ─► RLS (organisation) ─► dataset ACL 
 - **Referential rule:** the violation count equalled the number of orders that reference the three planted missing customers, computed independently from the generated rows.
 - **Lineage and health:** edges recorded for every load and assessment. A failed load set `failing`, count 1 and the user-facing error message; the next success reset it.
 - ruff, mypy (strict, 99 files), import-linter (3 contracts), `alembic check`, migration 0004 round trip: clean. Tests leave no `wh_t_*` schemas, reader roles or users behind.
-- Not yet run: GitHub Actions (nothing committed). There is no performance benchmark for PII detection on 1M rows: it adds one SQL pass over the text columns to the assessment, which was 34 s for 1M rows in 2c.
+- GitHub Actions: pull request #1 run 48073755111 and the `main` run 48074419046 after merge (commit 3884394) **passed**. There is no performance benchmark for PII detection on 1M rows: it adds one SQL pass over the text columns to the assessment, which was 34 s for 1M rows in 2c.
 
 ## 6. Knowledge check (answer before reading answers)
 1. Explain the difference between RBAC and an ACL using this project. Why can't an analyst with an `owner` grant edit a dataset?

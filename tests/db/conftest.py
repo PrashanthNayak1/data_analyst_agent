@@ -45,6 +45,10 @@ INGEST_URL = os.environ.get(
     "IE_TEST_INGEST_DATABASE_URL",
     "postgresql+psycopg://ie_ingest:ie_ingest_dev_password@127.0.0.1:5432/insight_engine_test",
 )
+QUERY_URL = os.environ.get(
+    "IE_TEST_QUERY_DATABASE_URL",
+    "postgresql+psycopg://ie_query:ie_query_dev_password@127.0.0.1:5432/insight_engine_test",
+)
 ROOT = Path(__file__).resolve().parents[2]
 
 
