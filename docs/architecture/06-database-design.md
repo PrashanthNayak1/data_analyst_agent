@@ -83,8 +83,9 @@ Conventions: UUIDv7 `id` PK; `org_id` FK on every tenant-owned table; `created_a
 | `column_profiles` | column_id, null_count, distinct_count, min, max, mean, median, stddev, top_values jsonb, histogram jsonb | |
 | `quality_rules` | id, dataset_id, rule_type, config jsonb, severity | |
 | `quality_reports` / `quality_issues` | report: version_id, score, blocking_count / issue: rule_id, column, severity, count, sample_row_ids jsonb | |
-| `dataset_permissions` | dataset_id, principal_type (user/group), principal_id, level (`read`/`edit`/`owner`) | |
-| `lineage_edges` | id, org_id, from_type, from_id, to_type, to_id, relation | Generic directed graph (source→version→metric→run→report) |
+| `dataset_permissions` | id, org_id, dataset_id, user_id, level (`reader`/`editor`/`owner`), granted_by | Built in 3a (migration 0004). No grants = visible org-wide; grants to groups deferred until groups exist (Phase 11) |
+| `column_annotations` | id, org_id, dataset_id, column_name, description, semantic_type, classification (`public`/`internal`/`sensitive`/`pii`, NULL = not reviewed), updated_by | Built in 3a. Keyed by name so steward decisions survive new versions |
+| `lineage_edges` | id, org_id, from_type, from_id, to_type, to_id, relation | Generic directed graph (source→version→metric→run→report). Built in 3a: source→version, version→quality report |
 
 ### Semantic layer
 | Table | Key columns | Notes |

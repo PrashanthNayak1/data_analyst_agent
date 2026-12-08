@@ -90,7 +90,7 @@ API: GET profile / quality-report · POST quality-report (re-run) · rules CRUD 
   - outlier rows (both IQR and robust z).
 - **Exit criterion:** 1,000,300 rows (80.7 MB, 12 columns) ingested in 47.7 s and profiled and assessed in 34.1 s. **Total 82.2 s**, against a target under 120 s. At this scale, 200 of 200 planted duplicates were found and missing values matched exactly.
 - ruff, mypy (strict, 89 files), import-linter, `alembic check`, migration round trip: clean.
-- CI: not yet run for 2c (approved 2026-12-08; uncommitted).
+- GitHub Actions run 48032164456 on commit 16d4c45: **passed**. That run included migration 0003, the quality database tests and the pandas dev dependency.
 
 ## 6. Knowledge check (answer before reading answers)
 1. Why are profile statistics computed with SQL aggregates instead of loading the table into pandas? When would you choose pandas anyway?

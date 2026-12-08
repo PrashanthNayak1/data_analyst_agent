@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -111,7 +112,8 @@ def oracle_frame(data: GeneratedData) -> pd.DataFrame:
 
 def profiles_by_name(env: Env, context: SecurityContext, dataset_id: uuid.UUID) -> dict[str, Any]:
     _, columns = service.get_profile(env.factory, context, dataset_id)
-    return {item.column.name: item.profile for item in columns}
+    # Attribute access keeps the assertions readable; the service returns plain dicts.
+    return {c.name: SimpleNamespace(**c.profile) for c in columns if c.profile is not None}
 
 
 def test_profiles_match_an_independent_pandas_computation(

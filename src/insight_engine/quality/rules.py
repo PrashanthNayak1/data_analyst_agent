@@ -10,12 +10,19 @@ the *violating* rows, then counts them and fetches a few samples
 (``_row_id`` + ``_source_line``, so a person can find the row in the file).
 Column names are quoted identifiers; values are query parameters, never
 pasted into SQL text.
+
+The **referential** rule (Phase 3a) checks that every non-null value of a column
+exists in a column of *another* dataset of the same organisation ("every
+order's customer_id is a known customer"). It is evaluated against that
+dataset's current view, and the version used is recorded in the outcome.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import re
+import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
@@ -97,13 +104,23 @@ class FreshnessConfig(_Config):
     max_age_days: Annotated[int, Field(ge=0, le=36_500)]
 
 
+class ReferentialConfig(_Config):
+    """Values of ``column`` must exist in ``ref_column`` of dataset ``ref_dataset_id``."""
+
+    rule_type: Literal["referential"] = "referential"
+    column: str
+    ref_dataset_id: uuid.UUID
+    ref_column: str
+
+
 RuleConfig = Annotated[
     NotNullConfig
     | RangeConfig
     | AllowedValuesConfig
     | RegexConfig
     | UniqueConfig
-    | FreshnessConfig,
+    | FreshnessConfig
+    | ReferentialConfig,
     Field(discriminator="rule_type"),
 ]
 _ADAPTER: TypeAdapter[RuleConfig] = TypeAdapter(RuleConfig)
@@ -145,6 +162,29 @@ def check_against_columns(config: RuleConfig, column_types: dict[str, str]) -> N
         raise ValidationFailedError("Freshness rules need a date or timestamp column.")
 
 
+def type_family(postgres_type: str) -> str:
+    if postgres_type in NUMERIC_TYPES:
+        return "number"
+    if postgres_type in TEMPORAL_TYPES:
+        return "temporal"
+    return postgres_type
+
+
+def check_reference(
+    config: ReferentialConfig, column_types: dict[str, str], ref_types: dict[str, str]
+) -> None:
+    """Reject a referential rule whose referenced column is missing or not comparable."""
+    if config.ref_column not in ref_types:
+        raise ValidationFailedError(
+            f"Unknown column {config.ref_column!r} in the referenced dataset."
+        )
+    if type_family(column_types[config.column]) != type_family(ref_types[config.ref_column]):
+        raise ValidationFailedError(
+            f"Column {config.column!r} ({column_types[config.column]}) cannot be compared with "
+            f"{config.ref_column!r} ({ref_types[config.ref_column]})."
+        )
+
+
 def _parse_temporal(value: float | str) -> dt.datetime:
     try:
         return dt.datetime.fromisoformat(str(value))
@@ -166,10 +206,31 @@ class RuleOutcome:
     detail: str
 
 
+@dataclass(frozen=True)
+class ReferenceTarget:
+    """Where a referential rule looks: the referenced dataset's current view."""
+
+    view: str
+    version_no: int
+    column_types: dict[str, str]
+
+
 def evaluate(
-    conn: psycopg.Connection, schema: str, table: str, config: RuleConfig, row_count: int
+    conn: psycopg.Connection,
+    schema: str,
+    table: str,
+    config: RuleConfig,
+    row_count: int,
+    references: Mapping[uuid.UUID, ReferenceTarget] | None = None,
 ) -> RuleOutcome:
     target = sql.Identifier(schema, table)
+    if isinstance(config, ReferentialConfig):
+        ref = (references or {}).get(config.ref_dataset_id)
+        if ref is None:
+            raise ValidationFailedError(
+                "The referenced dataset is not available (deleted or empty)."
+            )
+        return _evaluate_referential(conn, schema, target, config, ref, row_count)
     if isinstance(config, UniqueConfig):
         return _evaluate_unique(conn, target, config, row_count)
     if isinstance(config, FreshnessConfig):
@@ -275,6 +336,41 @@ def _evaluate_unique(
     )
 
 
+def _evaluate_referential(
+    conn: psycopg.Connection,
+    schema: str,
+    target: sql.Identifier,
+    config: ReferentialConfig,
+    ref: ReferenceTarget,
+    row_count: int,
+) -> RuleOutcome:
+    # NULLs are not checked: "value is missing" is the not_null rule's job.
+    condition = sql.SQL(
+        "s.{c} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM {ref} r WHERE r.{rc} = s.{c})"
+    ).format(
+        c=sql.Identifier(config.column),
+        ref=sql.Identifier(schema, ref.view),
+        rc=sql.Identifier(config.ref_column),
+    )
+    count_row = conn.execute(
+        sql.SQL("SELECT count(*) FROM {t} s WHERE {cond}").format(t=target, cond=condition)
+    ).fetchone()
+    violations = int(count_row[0]) if count_row else 0
+    rows = conn.execute(
+        sql.SQL(
+            "SELECT s._row_id, s._source_line, s.{c}::text FROM {t} s WHERE {cond} "
+            "ORDER BY s._row_id LIMIT %s"
+        ).format(c=sql.Identifier(config.column), t=target, cond=condition),
+        (MAX_SAMPLES,),
+    ).fetchall()
+    return RuleOutcome(
+        violation_count=violations,
+        samples=[{"row_id": r, "source_line": line, "value": v} for r, line, v in rows],
+        pass_ratio=1 - violations / row_count if row_count else 1.0,
+        detail=f"value not found in {ref.view}.{config.ref_column} (version {ref.version_no})",
+    )
+
+
 def _evaluate_freshness(
     conn: psycopg.Connection, target: sql.Identifier, config: FreshnessConfig
 ) -> RuleOutcome:
@@ -300,9 +396,12 @@ def _evaluate_freshness(
 
 __all__ = [
     "QualityRuleType",
+    "ReferenceTarget",
+    "ReferentialConfig",
     "RuleConfig",
     "RuleOutcome",
     "check_against_columns",
+    "check_reference",
     "evaluate",
     "parse_config",
     "referenced_columns",

@@ -30,3 +30,10 @@ Statuses: **Proposed** → **Approved** / **Rejected** / **Superseded**.
 | D-20 | Database in tests | Real PostgreSQL: Compose container locally (`insight_engine_test`), service container in CI | testcontainers; SQLite | **Approved** (2026-12-08) |
 | D-21 | Development identity | Seeded dev org/user, allowed only when `IE_ENVIRONMENT` is local/test | Minimal real login now | **Approved** (2026-12-08) |
 | D-22 | Upload limits | 100 MB, 2 M rows, 500 columns per file; configurable | Other limits | **Approved** (2026-12-08) |
+| D-23 | Metric expression language | Restricted SQL-expression subset parsed and allowlisted with sqlglot | Own parser; Cube / dbt MetricFlow | **Approved** (2026-12-08) |
+| D-24 | Analytical query execution role | Login role `ie_query`, NOINHERIT member of each org reader role; `SET LOCAL ROLE` in a read-only transaction | Per-org login roles; query as `ie_ingest` | **Approved** (2026-12-08) |
+| D-25 | Evidence and query audit before analysis runs | Tables now with nullable `run_id` and a `context` field | Wait for Phase 6 | **Approved** (2026-12-08) |
+| D-26 | PostgreSQL connector | Snapshot import through the ingestion pipeline; Fernet-encrypted credentials; host allowlist | Live federated queries; defer | **Approved** (2026-12-08) |
+| D-27 | Fiscal calendar | Org setting `fiscal_year_start_month` | `fiscal_calendars` table | **Approved** (2026-12-08) |
+| D-28 | REST connector | Defer to after the MVP checkpoint | Generic JSON connector now | **Approved** (2026-12-08) |
+| D-29 | Phase 3 dependencies | sqlglot, cryptography (if D-26), hypothesis (dev) | No property testing | **Approved** (2026-12-08) |

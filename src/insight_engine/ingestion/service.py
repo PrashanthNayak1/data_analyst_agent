@@ -18,14 +18,19 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from insight_engine.catalog.access import (
+    editable_dataset,
+    readable_dataset,
+    require_steward,
+    visible_datasets_clause,
+)
 from insight_engine.core.errors import (
     ConflictError,
     NotFoundError,
-    PermissionDeniedError,
     ValidationFailedError,
 )
 from insight_engine.core.ids import uuid7
-from insight_engine.domain.enums import DatasetVersionStatus, DataSourceKind, OrgRole
+from insight_engine.domain.enums import DatasetVersionStatus, DataSourceKind
 from insight_engine.iam.context import SecurityContext
 from insight_engine.ingestion.file_checks import FileFormat, format_from_filename, verify_content
 from insight_engine.ingestion.naming import normalize_identifier
@@ -41,7 +46,6 @@ from insight_engine.persistence.models import (
 )
 from insight_engine.persistence.unit_of_work import UnitOfWork
 
-UPLOAD_ROLES = frozenset({OrgRole.ORG_ADMIN, OrgRole.DATA_STEWARD})
 UPLOAD_SOURCE_NAME = "File uploads"
 MAX_DATASET_NAME = 200
 MAX_SHEET_NAME = 31  # Excel's own limit
@@ -68,8 +72,7 @@ def request_upload(
     max_bytes: int,
     request_id: str | None = None,
 ) -> UploadOutcome:
-    if context.role not in UPLOAD_ROLES:
-        raise PermissionDeniedError("Only organisation admins and data stewards can upload data.")
+    require_steward(context, "upload data")
     name = dataset_name.strip()
     if not 1 <= len(name) <= MAX_DATASET_NAME:
         raise ValidationFailedError(f"dataset_name must be 1-{MAX_DATASET_NAME} characters.")
@@ -181,7 +184,8 @@ def _get_or_create_dataset(
 ) -> Dataset:
     existing = _dataset_by_name(s, context.org_id, name)
     if existing is not None:
-        return existing
+        # Loading a new version changes the dataset: the ACL must allow editing.
+        return editable_dataset(s, context, existing.id, "upload new versions")
     base = warehouse_view_base(name)
     taken = set(
         s.scalars(
@@ -250,7 +254,11 @@ def list_datasets(
     session_factory: sessionmaker[Session], context: SecurityContext
 ) -> list[Dataset]:
     with UnitOfWork(session_factory, context.org_id) as uow:
-        return list(uow.session.scalars(select(Dataset).order_by(Dataset.name)))
+        return list(
+            uow.session.scalars(
+                select(Dataset).where(visible_datasets_clause(context)).order_by(Dataset.name)
+            )
+        )
 
 
 def get_dataset(
@@ -258,11 +266,9 @@ def get_dataset(
 ) -> DatasetDetails:
     with UnitOfWork(session_factory, context.org_id) as uow:
         s = uow.session
-        # RLS already hides other organisations' rows; "not found" is the same
-        # answer for "does not exist" and "belongs to someone else".
-        dataset = s.get(Dataset, dataset_id)
-        if dataset is None:
-            raise NotFoundError("Dataset not found.")
+        # "Not found" is the same answer for "does not exist", "belongs to another
+        # organisation" (RLS) and "you have no grant" (dataset ACL).
+        dataset = readable_dataset(s, context, dataset_id)
         version = (
             s.get(DatasetVersion, dataset.current_version_id)
             if dataset.current_version_id

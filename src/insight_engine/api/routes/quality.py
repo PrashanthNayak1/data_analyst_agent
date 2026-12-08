@@ -35,7 +35,13 @@ class ColumnProfileOut(BaseModel):
     name: str
     source_name: str
     physical_type: str
-    semantic_type: str | None
+    semantic_type: str | None  # the steward's override, else the detected type
+    detected_semantic_type: str | None
+    description: str | None
+    classification: str
+    classification_reviewed: bool
+    pii_suggestion: dict[str, Any] | None
+    masked: bool  # true when PII values in the profile were hidden from you
     profile: ProfileOut | None  # None until the assessment job has run
 
 
@@ -102,17 +108,19 @@ def get_profile(
         version_id=version_id,
         columns=[
             ColumnProfileOut(
-                name=item.column.name,
-                source_name=item.column.source_name,
-                physical_type=item.column.physical_type,
-                semantic_type=item.column.semantic_type,
-                profile=(
-                    ProfileOut.model_validate(item.profile, from_attributes=True)
-                    if item.profile is not None
-                    else None
-                ),
+                name=c.name,
+                source_name=c.source_name,
+                physical_type=c.physical_type,
+                semantic_type=c.semantic_type,
+                detected_semantic_type=c.detected_semantic_type,
+                description=c.description,
+                classification=c.classification.value,
+                classification_reviewed=c.classification_reviewed,
+                pii_suggestion=c.pii_suggestion,
+                masked=c.masked,
+                profile=ProfileOut.model_validate(c.profile) if c.profile is not None else None,
             )
-            for item in columns
+            for c in columns
         ],
     )
 

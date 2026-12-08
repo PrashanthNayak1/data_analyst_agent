@@ -46,6 +46,7 @@ class QualityRuleType(StrEnum):
     REGEX = "regex"
     UNIQUE = "unique"
     FRESHNESS = "freshness"
+    REFERENTIAL = "referential"
 
 
 class QualitySeverity(StrEnum):
@@ -54,3 +55,34 @@ class QualitySeverity(StrEnum):
     BLOCKING = "blocking"
     WARNING = "warning"
     INFO = "info"
+
+
+class DatasetPermissionLevel(StrEnum):
+    """Per-dataset access (FR-CAT-06). Each level includes the ones before it."""
+
+    READER = "reader"
+    EDITOR = "editor"
+    OWNER = "owner"
+
+
+class ColumnClassification(StrEnum):
+    """How sensitive a column's values are. ``pii`` values are masked for non-stewards."""
+
+    PUBLIC = "public"
+    INTERNAL = "internal"
+    SENSITIVE = "sensitive"
+    PII = "pii"
+
+
+class SourceHealth(StrEnum):
+    UNKNOWN = "unknown"
+    HEALTHY = "healthy"
+    FAILING = "failing"
+
+
+class LineageNodeType(StrEnum):
+    """Kinds of node in the lineage graph. Later phases add metric versions, runs, reports."""
+
+    DATA_SOURCE = "data_source"
+    DATASET_VERSION = "dataset_version"
+    QUALITY_REPORT = "quality_report"

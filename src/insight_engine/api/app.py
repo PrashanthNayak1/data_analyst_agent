@@ -22,7 +22,7 @@ from sqlalchemy import Engine
 import insight_engine
 from insight_engine.api.errors import register_error_handlers
 from insight_engine.api.middleware import request_context_middleware
-from insight_engine.api.routes import datasets, health, me, quality
+from insight_engine.api.routes import catalog, datasets, health, me, quality
 from insight_engine.api.routes.health import ReadinessCheck
 from insight_engine.core.config import Settings, get_settings
 from insight_engine.core.logging import configure_logging, get_logger
@@ -90,6 +90,7 @@ def create_app(
     app.include_router(me.router)
     app.include_router(datasets.router)
     app.include_router(quality.router)
+    app.include_router(catalog.router)
 
     get_logger(__name__).info(
         "app_created",
