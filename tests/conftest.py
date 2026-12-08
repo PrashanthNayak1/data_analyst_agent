@@ -27,7 +27,7 @@ hypothesis.settings.load_profile("insight_engine")
 @pytest.fixture(autouse=True)
 def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     for key in list(os.environ):
-        if key.startswith("IE_"):
+        if key.startswith("IE_") or key == "OPENAI_API_KEY":  # tests never use a real key
             monkeypatch.delenv(key, raising=False)
     get_settings.cache_clear()
     yield

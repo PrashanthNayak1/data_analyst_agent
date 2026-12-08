@@ -107,7 +107,7 @@ This is the foundation of the approved "semantic-first" design (ADR 0004): the L
 1. Approve or adjust D-23 to D-29.
 2. If D-26 is approved: generate an encryption key once, when I give you the command, and put it in your `.env`. It's a secret: it never goes in git, and I won't put it in any file for you.
 3. Apply one infrastructure change script to your existing Postgres volume, to create `ie_query` with its password. I'll provide it, as for 2b.
-4. Not needed for Phase 3, but needed before Phase 4: **D-16, OpenAI, Gemini or both?**
+4. Not needed for Phase 3, but needed before Phase 4: **D-16, OpenAI, Gemini or both?** Decided 2026-12-08: OpenAI only.
 
 ## 7. Risks for this phase
 

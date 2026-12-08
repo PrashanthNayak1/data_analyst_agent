@@ -6,6 +6,7 @@
 - ``GET  /api/v1/evidence`` - the caller's recent evidence
 - ``GET  /api/v1/evidence/{id}`` - one record, with the SQL behind it
 - ``GET  /api/v1/evidence/{id}/lineage`` - metric versions, dataset versions, sources
+- ``POST /api/v1/ask`` - a question in plain language (Phase 4: one query, no conversation)
 
 Every successful query or tool response carries an ``evidence_id``.
 """
@@ -14,15 +15,17 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Path, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from insight_engine.analytics import evidence
 from insight_engine.analytics.tools import TOOLS
 from insight_engine.api.dependencies import (
     AnalysisServiceDep,
+    RetrievalAgentDep,
     SecurityContextDep,
     SessionFactoryDep,
 )
@@ -202,4 +205,80 @@ def evidence_lineage(
     return EvidenceLineageOut(
         nodes=[NodeOut.model_validate(n, from_attributes=True) for n in graph.nodes],
         edges=[LinkOut.model_validate(e, from_attributes=True) for e in graph.edges],
+    )
+
+
+# ----------------------------------------------------------------------------- ask (Phase 4)
+
+
+class AskIn(BaseModel):
+    question: Annotated[str, Field(min_length=3, max_length=2000)]
+
+
+class CaveatOut(BaseModel):
+    dataset: str
+    version_no: int
+    severity: str
+    message: str
+
+
+class LLMSpendOut(BaseModel):
+    model: str | None
+    trace_id: uuid.UUID | None
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: Decimal | None  # None when a model's price is unknown
+
+
+class AskOut(BaseModel):
+    status: str  # answered | needs_clarification | cannot_answer | failed
+    question: str
+    message: str | None
+    intent: dict[str, Any] | None
+    evidence_id: uuid.UUID | None
+    query_id: uuid.UUID | None
+    sql_hash: str | None
+    columns: list[ColumnOut]
+    rows: list[list[Any]]
+    truncated: bool
+    caveats: list[CaveatOut]
+    data_certified: bool | None
+    llm: LLMSpendOut
+
+
+@router.post("/ask", response_model=AskOut)
+def ask(body: AskIn, context: SecurityContextDep, retrieval: RetrievalAgentDep) -> AskOut:
+    """A question in plain language -> one semantic query -> rows, evidence and caveats."""
+    outcome = retrieval.answer(context, body.question)
+    result = outcome.answer.result if outcome.answer else None
+    spend = outcome.spend
+    return AskOut(
+        status=outcome.status,
+        question=outcome.question,
+        message=outcome.message,
+        intent=outcome.intent.model_dump(mode="json", exclude_defaults=True)
+        if outcome.intent
+        else None,
+        evidence_id=outcome.answer.evidence.id if outcome.answer else None,
+        query_id=result.query_id if result else None,
+        sql_hash=result.sql_hash if result else None,
+        columns=[ColumnOut(name=c.name, role=c.role, masked=c.masked) for c in result.columns]
+        if result
+        else [],
+        rows=_rows(result) if result else [],
+        truncated=result.truncated if result else False,
+        caveats=[
+            CaveatOut.model_validate(c, from_attributes=True)
+            for c in (outcome.quality.caveats if outcome.quality else [])
+        ],
+        data_certified=outcome.quality.all_certified if outcome.quality else None,
+        llm=LLMSpendOut(
+            model=outcome.model,
+            trace_id=outcome.trace_id,
+            calls=spend.calls,
+            input_tokens=spend.input_tokens,
+            output_tokens=spend.output_tokens,
+            cost_usd=spend.cost_usd if spend.cost_known else None,
+        ),
     )

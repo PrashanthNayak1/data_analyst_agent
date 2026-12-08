@@ -203,6 +203,16 @@ The planned `semantic_models` / `dimension_definitions` / `metric_definitions` t
 - The planned `kind` values `calculation`, `forecast`, `anomaly` and `retrieval` arrive with the phases that produce them.
 - Read access: the author and organisation admins, and only while they can read every dataset the record used.
 
+### Phase 4 additions (as built)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `llm_usage` | user_id, run_id, trace_id, provider, model, purpose, prompt_name, prompt_version, prompt_sha256, attempt, status (succeeded/invalid_output/failed), input_tokens, cached_input_tokens, output_tokens, cost_usd, latency_ms, error | **Append-only**. One row per provider call, retries and failed calls included. No prompt or answer text is stored (questions may hold sensitive data) |
+
+- Migration `0007`: the table and its `tenant_isolation` RLS policy; `ie_app` may only insert and read.
+- `cost_usd` is computed from `llm/pricing.py` (OpenAI's list prices, dated in the file); it is NULL for a model without a known price.
+- Denied tool calls are written to `audit_events` as `security.tool_call_denied`.
+
 ## 9. Open questions
 - D-05 confirm schema-per-org warehouse + RLS for metadata.
 - D-09 embedding model/provider → vector dimension.

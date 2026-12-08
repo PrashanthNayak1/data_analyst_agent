@@ -20,4 +20,4 @@ Use [template.md](template.md) for new ADRs.
 | [0012](0012-phase-order.md) | Revised phase order | D-15 | Accepted |
 | [0013](0013-postgres-analytics.md) | PostgreSQL as the analytical engine | D-17 | Accepted |
 
-Deferred decisions (no ADR yet): D-09 embedding model (Phase 8), D-11 authentication details (Phase 11), D-13 cloud provider (Phase 13), D-16 primary LLM provider (open).
+Deferred decisions (no ADR yet): D-09 embedding model (Phase 8), D-11 authentication details (Phase 11), D-13 cloud provider (Phase 13). D-16 (primary LLM) was decided on 2026-12-08: OpenAI only, behind the ADR-0007 adapter.

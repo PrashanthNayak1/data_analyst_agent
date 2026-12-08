@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -22,6 +23,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -39,6 +41,7 @@ from insight_engine.domain.enums import (
     EvidenceKind,
     JobStatus,
     LineageNodeType,
+    LLMCallStatus,
     OrgRole,
     QualityRuleType,
     QualitySeverity,
@@ -745,6 +748,46 @@ class EvidenceRecord(UUIDPrimaryKeyMixin, Base):
     )
 
 
+class LLMUsage(UUIDPrimaryKeyMixin, Base):
+    """Append-only record of every LLM call: tokens, cost and latency (Phase 4).
+
+    Prompt and answer text are **not** stored here: questions can contain
+    sensitive business data. The prompt is identified by name, version and hash.
+    """
+
+    __tablename__ = "llm_usage"
+    __table_args__ = (
+        Index("ix_llm_usage_org_id_created_at", "org_id", "created_at"),
+        CheckConstraint(f"status IN ({sql_in_list(LLMCallStatus)})", name="status_valid"),
+    )
+
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(ORG_FK, ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # Phase 6
+    trace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    prompt_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    cached_input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))  # None: unknown price
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 TENANT_TABLES: tuple[str, ...] = (
     "memberships",
     "data_sources",
@@ -767,5 +810,6 @@ TENANT_TABLES: tuple[str, ...] = (
     "metric_versions",
     "query_audit",
     "evidence_records",
+    "llm_usage",
 )
 """Tables with an org_id column protected by the tenant_isolation RLS policy."""

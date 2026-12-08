@@ -12,9 +12,16 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from insight_engine.core.errors import ConfigurationError
@@ -80,6 +87,19 @@ class Settings(BaseSettings):
     # --- Analytical queries (Phase 3b) -------------------------------------------
     query_statement_timeout_ms: int = Field(default=15_000, ge=100, le=600_000)
     query_max_rows: int = Field(default=10_000, ge=1, le=1_000_000)
+
+    # --- LLM (Phase 4, D-07 and D-16: OpenAI) ----------------------------------
+    # Read from IE_OPENAI_API_KEY or the SDK's usual OPENAI_API_KEY. Never logged.
+    # The pydantic mypy plugin cannot check AliasChoices; the field still has a default.
+    openai_api_key: SecretStr | None = Field(  # type: ignore[pydantic-alias]
+        default=None, validation_alias=AliasChoices("IE_OPENAI_API_KEY", "OPENAI_API_KEY")
+    )
+    llm_model: str = Field(default="gpt-5-mini", min_length=1, max_length=100)
+    # Reasoning models (gpt-5 family) only; set to "none" for models without it.
+    llm_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] = "low"
+    llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)  # transient errors only
+    llm_max_output_tokens: int = Field(default=4_000, ge=100, le=100_000)
 
     # --- Uploads and ingestion (D-22) ---------------------------------------
     storage_dir: str = "data"

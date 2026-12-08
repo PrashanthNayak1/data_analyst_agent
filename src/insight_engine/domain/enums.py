@@ -111,3 +111,11 @@ class EvidenceKind(StrEnum):
 
     QUERY = "query"  # a semantic query answered directly
     TOOL = "tool"  # an analytical tool applied to a query result
+
+
+class LLMCallStatus(StrEnum):
+    """Outcome of one call to an LLM provider, as recorded in ``llm_usage``."""
+
+    SUCCEEDED = "succeeded"
+    INVALID_OUTPUT = "invalid_output"  # answered, but the answer failed validation
+    FAILED = "failed"  # no usable answer (error, timeout, refusal)

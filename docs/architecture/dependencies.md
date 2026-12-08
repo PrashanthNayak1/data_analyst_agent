@@ -19,6 +19,8 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | openpyxl (+ et-xmlfile) | 3.1.5 (2.0.0) | MIT | Read `.xlsx` workbooks in streaming read-only mode (Phase 2b) | pandas.read_excel (loads the whole sheet into memory); python-calamine (Rust, fewer options for sheet state) |
 | charset-normalizer | 3.5.3 | MIT | Guess the encoding of non-UTF-8 CSV files | chardet (LGPL, slower); cchardet (unmaintained) |
 | python-multipart | 0.0.34 | Apache-2.0 | Multipart form parsing for FastAPI file uploads | — (FastAPI's required choice) |
+| openai | 2.54.0 | Apache-2.0 | Official OpenAI SDK: chat completions with strict structured outputs, typed errors (Phase 4, D-16). Its own retries are off; `LLMClient` retries so every attempt is recorded | Raw httpx calls (we would re-implement error types and request models); LiteLLM (large, many providers we do not use) |
+| httpx, httpcore, certifi, distro, jiter, sniffio, tqdm | 0.29.0, 1.0.9, 2026.11.20, 1.9.0, 0.19.0, 1.3.1, 4.70.1 (via openai) | BSD-3, BSD-3, MPL-2.0, Apache-2.0, MIT, MIT/Apache-2.0, MPL-2.0/MIT | HTTP client and helpers of the OpenAI SDK | — |
 | sqlglot | 30.38.0 | MIT | Parse metric expressions into an AST so they can be allowlisted node by node and rewritten safely (Phase 3b, D-23) | Hand-written expression parser (more code to secure); pglast (PostgreSQL-only C extension, no rewriting helpers) |
 
 ## Development only
@@ -37,6 +39,8 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | hypothesis (+ sortedcontainers) | 6.170.33 (2.4.0) | MPL-2.0 (Apache-2.0) | **Test only**: property-based tests of the KPI, period and segment functions (Phase 3c, D-29) | Hand-picked examples only (misses edge cases such as sign changes and leap days) |
 
 ## Change notes
+
+- **2026-12-08 — Phase 4: openai added** (D-16), pinned to `>=2.54,<3`. The SDK's own retries are disabled (`max_retries=0`) so `LLMClient` controls back-off and writes one `llm_usage` row per attempt. certifi and tqdm are MPL-2.0 (file-level copyleft), used unmodified as libraries. `pip-audit` (all groups): no known vulnerabilities.
 
 - **2026-12-08 — Phase 2a database dependencies added** (D-18): sqlalchemy, psycopg[binary], alembic. `pip-audit`: no known vulnerabilities. pandas, numpy, openpyxl, charset-normalizer and python-multipart are deferred to 2b/2c, when first used.
 
