@@ -162,6 +162,18 @@ Indexes: HNSW on `embedding` (cosine), GIN on `tsv` (keyword search for hybrid r
 - §6 above planned an `_ingested_at` column. It was replaced by `_source_line`, because the load time already lives in `dataset_versions.created_at`. Indexes on time columns are deferred to profiling (2c).
 - Not atomic across the two connections, by design: the table is committed first, then metadata (`ie_app`), then the view swap. Failures mark the version `failed` and drop the table; a retried job reuses its version row (`ingestion_job_id`).
 
+### Phase 2c additions (as built)
+
+- Migration `0003`:
+  - `column_profiles`: one row per column of a version; replaced on re-run.
+  - `quality_rules`: per dataset; `rule_type` is one of not_null, range, allowed_values, regex, unique, freshness; `severity` is one of blocking, warning, info.
+  - `quality_reports`: one per assessment run, so history is kept; holds `score`, `passed` and a `summary` JSONB with score components, missing values by column and by period, and exact duplicates.
+  - `quality_issues`: each issue carries samples with warehouse `_row_id` and `_source_line`.
+  - All four tables are tenant-owned, with the same `tenant_isolation` RLS policy (tested by the existing RLS coverage test).
+- Assessment runs as job `assess_version`, enqueued in the same transaction that marks a version ready. It reads the warehouse as `ie_ingest` in a **read-only** transaction and stores results as `ie_app`.
+- A new current version resets `datasets.certified`. Certification is refused while the latest report of the current version has a blocking issue.
+- Referential-integrity rules (FR-DQ-04) are deferred to Phase 3: they need declared relationships between datasets, which arrive with the semantic layer.
+
 ## 9. Open questions
 - D-05 confirm schema-per-org warehouse + RLS for metadata.
 - D-09 embedding model/provider → vector dimension.

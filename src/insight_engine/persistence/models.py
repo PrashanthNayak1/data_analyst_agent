@@ -18,6 +18,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Double,
     ForeignKey,
     Index,
     Integer,
@@ -35,6 +36,8 @@ from insight_engine.domain.enums import (
     DataSourceKind,
     JobStatus,
     OrgRole,
+    QualityRuleType,
+    QualitySeverity,
     sql_in_list,
 )
 from insight_engine.persistence.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -280,6 +283,137 @@ class AuditEvent(UUIDPrimaryKeyMixin, Base):
     )
 
 
+# ----------------------------------------------------------------------------- quality (2c)
+
+
+class ColumnProfile(UUIDPrimaryKeyMixin, Base):
+    """Statistics for one column of one dataset version, computed in SQL."""
+
+    __tablename__ = "column_profiles"
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.dataset_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    column_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.dataset_columns.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    row_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    null_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    distinct_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Min/max as text: one column serves numbers, dates and booleans alike.
+    min_value: Mapped[str | None] = mapped_column(Text)
+    max_value: Mapped[str | None] = mapped_column(Text)
+    mean: Mapped[float | None] = mapped_column(Double)
+    median: Mapped[float | None] = mapped_column(Double)
+    stddev: Mapped[float | None] = mapped_column(Double)
+    top_values: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    histogram: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    outliers: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Type-specific extras: quartiles, text lengths, true/false counts.
+    details: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class QualityRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A validation rule declared by a data steward for a dataset (all its versions)."""
+
+    __tablename__ = "quality_rules"
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "name"),
+        CheckConstraint(f"rule_type IN ({sql_in_list(QualityRuleType)})", name="rule_type_valid"),
+        CheckConstraint(f"severity IN ({sql_in_list(QualitySeverity)})", name="severity_valid"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.datasets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    rule_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    # Validated by quality.rules before it is stored; columns are referenced by name.
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.users.id", ondelete="SET NULL")
+    )
+
+
+class QualityReport(UUIDPrimaryKeyMixin, Base):
+    """One quality assessment of a dataset version. Re-running creates a new report."""
+
+    __tablename__ = "quality_reports"
+    __table_args__ = (
+        Index("ix_quality_reports_version_id_created_at", "version_id", "created_at"),
+        CheckConstraint("score >= 0 AND score <= 100", name="score_range"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.dataset_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    score: Mapped[float] = mapped_column(Double, nullable=False)
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False)  # no blocking issues
+    blocking_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    warning_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    info_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Score components, missing values per column and per period, duplicates.
+    summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.jobs.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class QualityIssue(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "quality_issues"
+    __table_args__ = (
+        CheckConstraint(f"severity IN ({sql_in_list(QualitySeverity)})", name="severity_valid"),
+        CheckConstraint("violation_count >= 0", name="violation_count_non_negative"),
+    )
+
+    org_id: Mapped[uuid.UUID] = org_id_column()
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.quality_reports.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # NULL for built-in checks (duplicates, missingness, outliers, malformed rows).
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.quality_rules.id", ondelete="SET NULL")
+    )
+    check_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    column_name: Mapped[str | None] = mapped_column(String(63))
+    severity: Mapped[str] = mapped_column(String(20), nullable=False)
+    violation_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    # Warehouse _row_id and source-file line of up to 10 offending rows.
+    samples: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+
+
 TENANT_TABLES: tuple[str, ...] = (
     "memberships",
     "data_sources",
@@ -288,5 +422,9 @@ TENANT_TABLES: tuple[str, ...] = (
     "dataset_columns",
     "jobs",
     "audit_events",
+    "column_profiles",
+    "quality_rules",
+    "quality_reports",
+    "quality_issues",
 )
 """Tables with an org_id column protected by the tenant_isolation RLS policy."""

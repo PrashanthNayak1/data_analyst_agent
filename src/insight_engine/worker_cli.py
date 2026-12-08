@@ -26,18 +26,20 @@ from insight_engine.ingestion.pipeline import INGEST_JOB_TYPE, IngestionPipeline
 from insight_engine.ingestion.storage import LocalFileStorage
 from insight_engine.jobs.worker import Worker
 from insight_engine.persistence.database import create_app_engine, create_session_factory
+from insight_engine.quality.service import ASSESS_JOB_TYPE, QualityAssessor
 
 
 def build_worker(settings: Settings) -> tuple[Worker, Engine]:
     """Build a worker from settings. Returns (worker, engine) so callers can dispose it."""
     if settings.ingest_database_url is None:
         raise ConfigurationError("IE_INGEST_DATABASE_URL is not configured.")
+    ingest_url = settings.ingest_database_url.get_secret_value()
     engine = create_app_engine(settings)
     session_factory = create_session_factory(engine)
     pipeline = IngestionPipeline(
         session_factory,
         LocalFileStorage(settings.storage_dir),
-        settings.ingest_database_url.get_secret_value(),
+        ingest_url,
         IngestLimits(
             max_rows=settings.max_upload_rows,
             max_columns=settings.max_upload_columns,
@@ -46,7 +48,10 @@ def build_worker(settings: Settings) -> tuple[Worker, Engine]:
     )
     worker = Worker(
         session_factory,
-        {INGEST_JOB_TYPE: pipeline},
+        {
+            INGEST_JOB_TYPE: pipeline,
+            ASSESS_JOB_TYPE: QualityAssessor(session_factory, ingest_url),
+        },
         lease_seconds=settings.worker_lease_seconds,
         poll_interval_seconds=settings.worker_poll_interval_seconds,
     )

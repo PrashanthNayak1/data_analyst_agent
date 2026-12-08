@@ -32,10 +32,13 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | import-linter | 2.17 | BSD-2 | Enforces module boundaries |
 | pre-commit | 4.7.0 | MIT | Runs checks before each commit |
 | types-openpyxl | 3.1.5.20261204 | Apache-2.0 | Type stubs so mypy can check openpyxl usage |
+| pandas (+ numpy, python-dateutil) | 3.1.2 (2.5.5, 4.0.0) | BSD-3 / BSD-3 / Apache-2.0 + BSD | **Test oracle only**: computes profile statistics independently of our SQL (FR-DQ-01) | Hand-written expected values (would not be independent) |
 
 ## Change notes
 
 - **2026-12-08 — Phase 2a database dependencies added** (D-18): sqlalchemy, psycopg[binary], alembic. `pip-audit`: no known vulnerabilities. pandas, numpy, openpyxl, charset-normalizer and python-multipart are deferred to 2b/2c, when first used.
+
+- **2026-12-08 — Phase 2c: pandas added as a dev-only dependency** (narrower than D-18, which approved it as a runtime dependency). Profiling runs in SQL, so production code does not need pandas. mypy ignores pandas' missing type stubs rather than adding `pandas-stubs`. `pip-audit` (runtime set): no known vulnerabilities.
 
 - **2026-12-08 — Phase 2b ingestion dependencies added:** openpyxl, charset-normalizer, python-multipart; dev: types-openpyxl. `pip-audit`: no known vulnerabilities. pandas/numpy are still **not** added. Ingestion streams rows with the standard-library `csv` module, which keeps memory constant. pandas is reconsidered for profiling and analytics (2c / Phase 7).
 

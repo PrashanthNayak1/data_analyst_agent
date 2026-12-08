@@ -34,6 +34,13 @@ uv run insight-engine-worker            # Ctrl+C to stop; --burst = exit when qu
 # Upload a file (202 + job id), then poll the job
 curl.exe -F "file=@sales.csv" -F "dataset_name=Sales" http://127.0.0.1:8000/api/v1/datasets/uploads
 curl.exe http://127.0.0.1:8000/api/v1/jobs/<job_id>
+
+# After the job succeeds, a quality assessment job runs automatically
+curl.exe http://127.0.0.1:8000/api/v1/datasets/<dataset_id>/profile
+curl.exe http://127.0.0.1:8000/api/v1/datasets/<dataset_id>/quality-report
+
+# Synthetic retail data with known (planted) quality problems
+uv run python -m insight_engine.synthetic.retail --rows 10000 --out sample.csv
 ```
 
 ## Quality checks (the same ones CI runs)

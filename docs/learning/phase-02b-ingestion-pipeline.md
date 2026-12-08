@@ -103,7 +103,7 @@ worker: claim_job ── verify checksum ── reserve version (row lock on dat
 - ruff, mypy (strict, 79 files), import-linter (3 contracts kept), `alembic check`: clean. pip-audit: no known vulnerabilities.
 - Benchmark: a 1,000,000-row, 41.8 MB CSV loaded in **29.2 s (~34k rows/s)**, with upload/store/enqueue taking 0.17 s. Peak worker memory was **not measured**.
 - Test cleanup verified: no leftover `wh_t_*` schemas or `ie_reader_t_*` roles.
-- CI has **not** run this code yet (uncommitted). The CI file now provides `IE_TEST_INGEST_DATABASE_URL`.
+- GitHub Actions run 48025818016 on commit 6cad7b7: **passed** (first run with the ingest-role database tests).
 
 ## 6. Knowledge check (answer before reading answers)
 1. Why does the upload endpoint return 202 instead of 201? What must a client do next?

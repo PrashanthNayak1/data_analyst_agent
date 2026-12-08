@@ -37,3 +37,20 @@ class JobStatus(StrEnum):
 def sql_in_list(enum_cls: type[StrEnum]) -> str:
     """Render enum values for a SQL CHECK constraint: ``'a', 'b', 'c'``."""
     return ", ".join(f"'{member.value}'" for member in enum_cls)
+
+
+class QualityRuleType(StrEnum):
+    NOT_NULL = "not_null"
+    RANGE = "range"
+    ALLOWED_VALUES = "allowed_values"
+    REGEX = "regex"
+    UNIQUE = "unique"
+    FRESHNESS = "freshness"
+
+
+class QualitySeverity(StrEnum):
+    """blocking: the version cannot be certified; warning: shown as a caveat; info: FYI."""
+
+    BLOCKING = "blocking"
+    WARNING = "warning"
+    INFO = "info"

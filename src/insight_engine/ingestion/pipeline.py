@@ -55,6 +55,7 @@ from insight_engine.persistence.models import (
     Organization,
 )
 from insight_engine.persistence.unit_of_work import UnitOfWork
+from insight_engine.quality.service import enqueue_assessment
 
 INGEST_JOB_TYPE = "ingest_file"
 MAX_MALFORMED_SAMPLES = 10
@@ -370,6 +371,10 @@ class IngestionPipeline:
                 )
             if current_no is None or target.version_no > current_no:
                 dataset.current_version_id = target.version_id
+                # Certification vouches for reviewed data; new data must be reviewed again.
+                dataset.certified = False
+            # Same transaction: a ready version always gets a quality assessment.
+            enqueue_assessment(s, job.org_id, target.version_id, manual=False)
             s.add(
                 AuditEvent(
                     id=uuid7(),

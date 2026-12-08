@@ -38,3 +38,4 @@ This folder is your personal engineering notebook for the project. Each phase ad
 - [Phase 1 — Engineering foundation](phase-01-engineering-foundation.md)
 - [Phase 2a — Database foundation](phase-02a-database-foundation.md)
 - [Phase 2b — Ingestion pipeline](phase-02b-ingestion-pipeline.md)
+- [Phase 2c — Profiling and data quality](phase-02c-profiling-and-quality.md)

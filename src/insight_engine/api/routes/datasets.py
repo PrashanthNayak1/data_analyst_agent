@@ -64,6 +64,7 @@ class DatasetSummary(BaseModel):
     id: uuid.UUID
     name: str
     warehouse_view: str
+    certified: bool
     current_version_id: uuid.UUID | None
     created_at: datetime
 
@@ -171,6 +172,7 @@ def list_datasets(
             id=d.id,
             name=d.name,
             warehouse_view=d.warehouse_view,
+            certified=d.certified,
             current_version_id=d.current_version_id,
             created_at=d.created_at,
         )
@@ -188,6 +190,7 @@ def get_dataset(
         id=d.id,
         name=d.name,
         warehouse_view=d.warehouse_view,
+        certified=d.certified,
         current_version_id=d.current_version_id,
         created_at=d.created_at,
         ready_version_count=details.version_count,
