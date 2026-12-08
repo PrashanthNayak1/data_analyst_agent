@@ -22,10 +22,11 @@ from sqlalchemy import Engine
 import insight_engine
 from insight_engine.api.errors import register_error_handlers
 from insight_engine.api.middleware import request_context_middleware
-from insight_engine.api.routes import health, me
+from insight_engine.api.routes import datasets, health, me
 from insight_engine.api.routes.health import ReadinessCheck
 from insight_engine.core.config import Settings, get_settings
 from insight_engine.core.logging import configure_logging, get_logger
+from insight_engine.ingestion.storage import LocalFileStorage
 from insight_engine.persistence.database import create_app_engine, create_session_factory
 from insight_engine.persistence.health import database_ready
 
@@ -65,6 +66,7 @@ def create_app(
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine) if engine is not None else None
+    app.state.storage = LocalFileStorage(settings.storage_dir)
 
     checks: dict[str, ReadinessCheck] = {}
     if engine is not None:
@@ -86,6 +88,7 @@ def create_app(
 
     app.include_router(health.router)
     app.include_router(me.router)
+    app.include_router(datasets.router)
 
     get_logger(__name__).info(
         "app_created",

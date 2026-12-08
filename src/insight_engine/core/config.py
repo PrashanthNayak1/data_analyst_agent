@@ -68,8 +68,23 @@ class Settings(BaseSettings):
     # used only by Alembic, never by the running application.
     database_url: SecretStr | None = None
     migration_database_url: SecretStr | None = None
+    # Connects as ie_ingest: owns the per-organisation warehouse schemas.
+    # Used only by the worker, never by the API process.
+    ingest_database_url: SecretStr | None = None
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_statement_timeout_ms: int = Field(default=30_000, ge=100, le=600_000)
+
+    # --- Uploads and ingestion (D-22) ---------------------------------------
+    storage_dir: str = "data"
+    max_upload_bytes: int = Field(default=100 * 1024 * 1024, ge=1024)
+    max_upload_rows: int = Field(default=2_000_000, ge=1)
+    max_upload_columns: int = Field(default=500, ge=1, le=1600)  # PostgreSQL max is 1600
+    # A load fails if more than this share of data rows is malformed.
+    max_malformed_row_ratio: float = Field(default=0.05, ge=0.0, le=1.0)
+
+    # --- Worker -----------------------------------------------------------------
+    worker_poll_interval_seconds: float = Field(default=1.0, gt=0, le=60)
+    worker_lease_seconds: int = Field(default=900, ge=30)
 
     # --- Development identity (ADR / D-21) -----------------------------------
     # Until real login exists (Phase 11), local/test requests run as a seeded

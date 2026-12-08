@@ -125,7 +125,10 @@ class DataSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Dataset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "datasets"
-    __table_args__ = (UniqueConstraint("org_id", "name"),)
+    __table_args__ = (
+        UniqueConstraint("org_id", "name"),
+        UniqueConstraint("org_id", "warehouse_view"),
+    )
 
     org_id: Mapped[uuid.UUID] = org_id_column()
     source_id: Mapped[uuid.UUID] = mapped_column(
@@ -146,6 +149,8 @@ class Dataset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(20), nullable=False, server_default="internal"
     )
     certified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    # Friendly view in the warehouse schema that always points at the current version.
+    warehouse_view: Mapped[str] = mapped_column(String(63), nullable=False)
     # Circular reference (dataset -> current version -> dataset): use_alter adds
     # this foreign key after both tables exist.
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -182,6 +187,12 @@ class DatasetVersion(UUIDPrimaryKeyMixin, Base):
     row_count: Mapped[int | None] = mapped_column(BigInteger)
     column_count: Mapped[int | None] = mapped_column(Integer)
     schema_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    source_filename: Mapped[str | None] = mapped_column(String(500))
+    source_format: Mapped[str | None] = mapped_column(String(10))
+    malformed_row_count: Mapped[int | None] = mapped_column(BigInteger)
+    # How the file was read and typed: encoding, delimiter, sheet, header line,
+    # per-column detection details, malformed row samples, warnings.
+    ingestion_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     ingestion_job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app.jobs.id", ondelete="SET NULL")
     )

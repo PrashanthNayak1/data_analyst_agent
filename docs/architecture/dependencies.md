@@ -16,6 +16,9 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | psycopg (+ psycopg-binary) | 3.3.9 | LGPL-3.0 (used unmodified as a library) | PostgreSQL driver; COPY support for bulk loads | psycopg2 (legacy); asyncpg (async-only, D-19) |
 | alembic | 1.20.1 | MIT | Schema migrations for the `app` schema | hand-written SQL scripts; Flyway |
 | mako, markupsafe, tzdata | (transitive) | MIT / BSD-3 / Apache-2.0 | Alembic templates; psycopg time zones on Windows | — |
+| openpyxl (+ et-xmlfile) | 3.1.5 (2.0.0) | MIT | Read `.xlsx` workbooks in streaming read-only mode (Phase 2b) | pandas.read_excel (loads the whole sheet into memory); python-calamine (Rust, fewer options for sheet state) |
+| charset-normalizer | 3.5.3 | MIT | Guess the encoding of non-UTF-8 CSV files | chardet (LGPL, slower); cchardet (unmaintained) |
+| python-multipart | 0.0.34 | Apache-2.0 | Multipart form parsing for FastAPI file uploads | — (FastAPI's required choice) |
 
 ## Development only
 
@@ -28,10 +31,13 @@ Every dependency, why it exists, its licence and what was considered instead. Ex
 | mypy | 2.4.1 | MIT | Static type checking (strict) |
 | import-linter | 2.17 | BSD-2 | Enforces module boundaries |
 | pre-commit | 4.7.0 | MIT | Runs checks before each commit |
+| types-openpyxl | 3.1.5.20261204 | Apache-2.0 | Type stubs so mypy can check openpyxl usage |
 
 ## Change notes
 
 - **2026-12-08 — Phase 2a database dependencies added** (D-18): sqlalchemy, psycopg[binary], alembic. `pip-audit`: no known vulnerabilities. pandas, numpy, openpyxl, charset-normalizer and python-multipart are deferred to 2b/2c, when first used.
+
+- **2026-12-08 — Phase 2b ingestion dependencies added:** openpyxl, charset-normalizer, python-multipart; dev: types-openpyxl. `pip-audit`: no known vulnerabilities. pandas/numpy are still **not** added. Ingestion streams rows with the standard-library `csv` module, which keeps memory constant. pandas is reconsidered for profiling and analytics (2c / Phase 7).
 
 - **2026-12-08 — `httpx` replaced by `httpx2` (dev only).** The installed Starlette version deprecates `httpx` for `TestClient` and prefers `httpx2` (see `starlette/testclient.py`). Because pytest treats warnings as errors, the deprecation failed the test run. We switched to the supported package instead of suppressing the warning. Runtime code is unaffected.
 

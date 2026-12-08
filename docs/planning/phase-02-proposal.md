@@ -1,6 +1,6 @@
 # Phase 2 Proposal — Data Ingestion, Profiling, Validation and Database Layer
 
-Status: **Approved** (2026-12-08). Progress: **2a implemented** (awaiting review); 2b and 2c not started.
+Status: **Approved** (2026-12-08). Progress: **2a implemented and pushed**; **2b implemented and approved** (2026-12-08); 2c not started.
 
 ## 1. Current state (inspected 2026-12-08)
 

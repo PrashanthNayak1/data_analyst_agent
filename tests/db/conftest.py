@@ -18,15 +18,18 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
+from psycopg import sql
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
 from insight_engine.core.ids import uuid7
 from insight_engine.domain.enums import OrgRole
-from insight_engine.persistence.database import create_db_engine
+from insight_engine.ingestion.naming import reader_role_for
+from insight_engine.persistence.database import create_db_engine, libpq_url
 from insight_engine.persistence.seed import warehouse_schema_for
 
 # Read at import time: the root conftest clears IE_* variables for each test.
@@ -37,6 +40,10 @@ APP_URL = os.environ.get(
 MIGRATOR_URL = os.environ.get(
     "IE_TEST_MIGRATION_DATABASE_URL",
     "postgresql+psycopg://ie_migrator:ie_migrator_dev_password@127.0.0.1:5432/insight_engine_test",
+)
+INGEST_URL = os.environ.get(
+    "IE_TEST_INGEST_DATABASE_URL",
+    "postgresql+psycopg://ie_ingest:ie_ingest_dev_password@127.0.0.1:5432/insight_engine_test",
 )
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -129,11 +136,30 @@ def make_org(migrator_engine: Engine) -> Iterator[Callable[..., SeededOrg]]:
 
     yield _make
 
+    drop_warehouses([warehouse_schema_for_id(migrator_engine, o) for o in created])
     with migrator_engine.begin() as conn:
         for org_id in created:
             conn.execute(text("DELETE FROM app.organizations WHERE id = :id"), {"id": org_id})
         for user_id in created_users:
             conn.execute(text("DELETE FROM app.users WHERE id = :id"), {"id": user_id})
+
+
+def warehouse_schema_for_id(engine: Engine, org_id: uuid.UUID) -> str:
+    with engine.connect() as conn:
+        schema: str = conn.execute(
+            text("SELECT warehouse_schema FROM app.organizations WHERE id = :id"), {"id": org_id}
+        ).scalar_one()
+    return schema
+
+
+def drop_warehouses(schemas: list[str]) -> None:
+    """Remove warehouse schemas and reader roles created by tests (as their owner)."""
+    with psycopg.connect(libpq_url(INGEST_URL), autocommit=True) as conn:
+        for schema in schemas:
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))
+            conn.execute(
+                sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(reader_role_for(schema)))
+            )
 
 
 def insert_dataset(engine: Engine, org: SeededOrg, name: str = "sales") -> uuid.UUID:
@@ -149,9 +175,9 @@ def insert_dataset(engine: Engine, org: SeededOrg, name: str = "sales") -> uuid.
         )
         conn.execute(
             text(
-                "INSERT INTO app.datasets (id, org_id, source_id, name) "
-                "VALUES (:id, :org, :src, :name)"
+                "INSERT INTO app.datasets (id, org_id, source_id, name, warehouse_view) "
+                "VALUES (:id, :org, :src, :name, :view)"
             ),
-            {"id": dataset_id, "org": org.id, "src": source_id, "name": name},
+            {"id": dataset_id, "org": org.id, "src": source_id, "name": name, "view": name},
         )
     return dataset_id

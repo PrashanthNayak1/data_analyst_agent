@@ -37,6 +37,7 @@ jobs:
       UV_LOCKED: "1"  # fail if uv.lock is out of date with pyproject.toml
       IE_TEST_DATABASE_URL: postgresql+psycopg://ie_app:ci_app_password@127.0.0.1:5432/insight_engine_test
       IE_TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://ie_migrator:ci_migrator_password@127.0.0.1:5432/insight_engine_test
+      IE_TEST_INGEST_DATABASE_URL: postgresql+psycopg://ie_ingest:ci_ingest_password@127.0.0.1:5432/insight_engine_test
     steps:
       - uses: actions/checkout@v4
         with:

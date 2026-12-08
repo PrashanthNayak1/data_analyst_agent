@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from insight_engine.core.config import Settings
@@ -40,6 +40,11 @@ def create_app_engine(settings: Settings) -> Engine:
         statement_timeout_ms=settings.db_statement_timeout_ms,
         pool_size=settings.db_pool_size,
     )
+
+
+def libpq_url(url: str) -> str:
+    """SQLAlchemy URL (``postgresql+psycopg://...``) -> plain libpq URL for psycopg.connect."""
+    return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:

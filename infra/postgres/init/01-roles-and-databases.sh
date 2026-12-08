@@ -7,7 +7,10 @@
 # Roles (least privilege, see docs/architecture/06-database-design.md section 2):
 #   ie_migrator  owns the databases and schemas; used only by Alembic migrations
 #   ie_app       the running application; DML only, subject to row-level security
-#   ie_ingest    ingestion worker; warehouse loading (privileges granted in Phase 2b)
+#   ie_ingest    ingestion worker; creates and owns the per-organisation warehouse
+#                schemas (wh_<org>) and their read-only roles (ie_reader_<org>).
+#                CREATEROLE is needed for the latter; since PostgreSQL 16 a
+#                CREATEROLE role can only manage roles it created itself.
 #
 # Passwords come from environment variables and are passed to psql as
 # variables (:'name'), so they are quoted safely and never spliced into SQL.
@@ -25,7 +28,7 @@ PSQL=(psql -v ON_ERROR_STOP=1 --no-psqlrc --username "${POSTGRES_USER:-postgres}
   -v ingest_pw="$IE_INGEST_PASSWORD" <<'SQL'
 CREATE ROLE ie_migrator LOGIN PASSWORD :'migrator_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE;
 CREATE ROLE ie_app      LOGIN PASSWORD :'app_pw'      NOSUPERUSER NOCREATEDB NOCREATEROLE;
-CREATE ROLE ie_ingest   LOGIN PASSWORD :'ingest_pw'   NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE ie_ingest   LOGIN PASSWORD :'ingest_pw'   NOSUPERUSER NOCREATEDB CREATEROLE;
 
 CREATE DATABASE insight_engine      OWNER ie_migrator;
 CREATE DATABASE insight_engine_test OWNER ie_migrator;
@@ -36,7 +39,8 @@ for db in insight_engine insight_engine_test; do
 -- Nobody may connect unless explicitly granted.
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT, CREATE, TEMPORARY ON DATABASE :"db" TO ie_migrator;
-GRANT CONNECT ON DATABASE :"db" TO ie_app, ie_ingest;
+GRANT CONNECT ON DATABASE :"db" TO ie_app;
+GRANT CONNECT, CREATE ON DATABASE :"db" TO ie_ingest;  -- CREATE: warehouse schemas
 -- No role may create objects in the public schema.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 SQL

@@ -85,7 +85,7 @@ request → middleware (request_id) → get_security_context (dev identity, loca
 - ruff, mypy (strict, 59 files), import-linter (3 contracts kept): clean.
 - `pip-audit`: no known vulnerabilities. gitleaks: no findings in project files.
 - Manual: `/health/ready` → `{"database": "ok"}`; `/api/v1/me` → dev user, dev org, `org_admin`.
-- **Not yet verified:** the GitHub Actions run with the new Postgres service, which happens on the next push.
+- GitHub Actions with the Postgres service: the first run (48019040158) **failed**, because one test hard-coded the local password; fixed in 4e2965f. Run 48019588203 **passed**. After the fix: 93 tests, 96.19 % coverage.
 
 ## 6. Knowledge check (answer before reading answers)
 1. Why must RLS tests connect as `ie_app` rather than `ie_migrator` or `postgres`?

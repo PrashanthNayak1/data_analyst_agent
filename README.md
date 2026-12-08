@@ -27,6 +27,13 @@ uv run insight-engine-db seed-dev
 # Run the API on http://127.0.0.1:8000  (interactive docs at /docs)
 uv run insight-engine-api
 # then open http://127.0.0.1:8000/api/v1/me and http://127.0.0.1:8000/health/ready
+
+# In a second terminal: the background worker that parses and loads uploads
+uv run insight-engine-worker            # Ctrl+C to stop; --burst = exit when queue is empty
+
+# Upload a file (202 + job id), then poll the job
+curl.exe -F "file=@sales.csv" -F "dataset_name=Sales" http://127.0.0.1:8000/api/v1/datasets/uploads
+curl.exe http://127.0.0.1:8000/api/v1/jobs/<job_id>
 ```
 
 ## Quality checks (the same ones CI runs)

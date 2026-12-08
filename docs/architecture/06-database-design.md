@@ -144,7 +144,23 @@ Indexes: HNSW on `embedding` (cosine), GIN on `tsv` (keyword search for hybrid r
 - RLS: policy `tenant_isolation` on every tenant table plus `organizations`, comparing `org_id` with `NULLIF(current_setting('app.current_org_id', true), '')::uuid`. `users` has policy `members_of_current_org`. Policies target `ie_app`; the owner role is deliberately not forced (`FORCE ROW LEVEL SECURITY` is off) so migrations, seeding and SECURITY DEFINER functions work.
 - `app.resolve_identity(email, org_slug)`: SECURITY DEFINER function with a pinned `search_path`; the only way for `ie_app` to look up a membership before a tenant context exists. Uses `OPERATOR(public.=)` for case-insensitive `citext` comparison.
 - The tenant context is set per transaction by `UnitOfWork` with `set_config(..., true)` and cannot leak between pooled connections (tested).
-- Not yet built: `ie_ingest` privileges and per-org reader roles (2b), job-claim function for cross-tenant workers (2b), quality tables (2c).
+- Not yet built in 2a: quality tables (2c).
+
+### Phase 2b additions (as built)
+
+- `ie_ingest` has `CREATEROLE` and `CREATE` on the database. Existing installs need `infra/postgres/changes/2026-12-08-ingest-role.sql`, run once as `postgres`; the init script only runs on a fresh volume.
+- Migration `0002`:
+  - `datasets.warehouse_view` (unique per org).
+  - `dataset_versions.source_filename`, `source_format`, `malformed_row_count`, `ingestion_report` (JSONB).
+  - `app.claim_job(worker, types[], lease_seconds)`: a SECURITY DEFINER function, executable only by `ie_app`. It claims one runnable job of any organisation with `FOR UPDATE SKIP LOCKED`, reclaims jobs whose lease expired, and fails expired jobs with no attempts left.
+- Warehouse objects are created by the worker as `ie_ingest`, not by migrations:
+  - schema `wh_<org>`;
+  - NOLOGIN role `ie_reader_<org>`, which gets `USAGE` on the schema and `SELECT` on its tables and views by default privileges;
+  - table `ds_<12 hex>_v<n>` with `_row_id` (identity primary key), `_source_line`, and the typed columns;
+  - view `<dataset>` holding the current version's user columns.
+- `ie_app` has **no** warehouse privileges (tested). Phase 4 will run analytical queries under the org's reader role.
+- §6 above planned an `_ingested_at` column. It was replaced by `_source_line`, because the load time already lives in `dataset_versions.created_at`. Indexes on time columns are deferred to profiling (2c).
+- Not atomic across the two connections, by design: the table is committed first, then metadata (`ie_app`), then the view swap. Failures mark the version `failed` and drop the table; a retried job reuses its version row (`ingestion_job_id`).
 
 ## 9. Open questions
 - D-05 confirm schema-per-org warehouse + RLS for metadata.
